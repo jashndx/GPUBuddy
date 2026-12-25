@@ -1,0 +1,30 @@
+# Changelog
+
+All notable changes to **GPUBuddy** are documented in this file.
+Format follows [Keep a Changelog](https://keepachangelog.com/en/1.1.0/) and [Semantic Versioning](https://semver.org/).
+
+## [0.1.0] - 2026-12-25 (Phase 1: Isolated GPU Runtime)
+
+### Added
+- `runtime/Dockerfile`: Hardened, non-root (`gpubuddy`, parameterized `USER_UID`/`USER_GID=1000`) PyTorch + CUDA runtime container based on configurable `BASE_IMAGE=pytorch/pytorch:2.4.1-cuda12.1-cudnn9-runtime`.
+  - Uses `tini` as PID 1 for zombie reaping and clean `SIGTERM`/`SIGINT` signal forwarding.
+  - Pins minimal Jupyter dependencies (`jupyter-server==2.14.2`, `ipykernel==6.29.5`, `ipywidgets==8.1.5`, `jupyterlab-widgets==3.0.13`) without full JupyterLab UI bloat.
+  - Uses a token-free Python stdlib `HEALTHCHECK` on `127.0.0.1:8888`.
+  - Intentionally omits `JUPYTER_TOKEN` from image `ENV` so secrets are never baked into layers.
+- `runtime/entrypoint.sh`: Fail-fast startup script with structured JSON logs (`SESSION_ID` correlation ID, never logs `JUPYTER_TOKEN`), root UID refusal, strict `JUPYTER_TOKEN` validation (non-empty, no whitespace/control chars, min 32 chars), strict `AUTO_TTL_SECONDS` validation (defaults to `7200`, rejects `0`/negative/non-numeric/`> 604800`), port range guard (`1024–65535`), `/workspace` writability check, and GNU `timeout --signal=TERM --kill-after=15` wrapping.
+- `runtime/jupyter_server_config.py`: Defense-in-depth Jupyter Server config enforcing `allow_root = False`, `allow_unauthenticated_access = False`, token-only `IdentityProvider.token`, `disable_check_xsrf = False`, `trust_xheaders = True` (for `cloudflared`), and `root_dir = "/workspace"`.
+- `runtime/.dockerignore`: Allowlist-style context filter preventing accidental secret/source leakage into image layers.
+- `runtime/smoke_test.sh`: Automated verification script covering auth/TTL rejection, non-root UID, HTTP `403` vs `200`, token non-leakage in logs, 5-second `AUTO_TTL_SECONDS` auto-exit, and optional `--gpu` CUDA check.
+- `.gitattributes` and `.gitignore`: LF line-ending enforcement across OSes and secret/build artifact ignores.
+- `ARCHITECTURE_DIAGRAM.mmd` and `ARCHITECTURE_DOCUMENTATION.md`: Phase 1 living architecture documentation.
+
+### Architectural Decisions
+- **Q1 (Base Image):** Configurable `ARG BASE_IMAGE=pytorch/pytorch:2.4.1-cuda12.1-cudnn9-runtime` avoids `-devel` image bloat while allowing CUDA tag swaps without editing the Dockerfile.
+- **Q2 (Non-root Identity):** Parameterized `USER_UID`/`USER_GID` (default `1000:1000`) ensures clean bind-mount ownership on standard Linux/WSL2 hosts.
+- **Q3 (Crash-safe TTL):** Default `AUTO_TTL_SECONDS=7200` (2h) ensures standalone runs are still bounded; `0` is rejected so infinite sessions cannot be started accidentally.
+- **Q4 (Token Policy):** Enforcing `>= 32` characters and rejecting whitespace/control chars in both `entrypoint.sh` and `jupyter_server_config.py` provides defense-in-depth even if the entrypoint is overridden.
+- **Q5 (Minimal Packages):** Headless `jupyter-server` + `ipykernel` + widget support keeps image size and attack surface minimal for VS Code remote kernel usage.
+
+### Rollback & Escape Plan
+- **Rollback:** Phase 1 is purely additive under `runtime/`. To revert a breaking base image update, pass `--build-arg BASE_IMAGE=<previous-known-good-tag-or-digest>` or `git revert` the Phase 1 commit.
+- **Forward-fix:** Pin `BASE_IMAGE` to an immutable `@sha256:...` digest after the first green GPU smoke test on target hardware.

@@ -1,0 +1,5 @@
+# Keep build context minimal and prevent leaking secrets or unrelated directories
+*
+!Dockerfile
+!entrypoint.sh
+!jupyter_server_config.py
