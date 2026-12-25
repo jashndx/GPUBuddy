@@ -3,6 +3,12 @@
 All notable changes to **GPUBuddy** are documented in this file.
 Format follows [Keep a Changelog](https://keepachangelog.com/en/1.1.0/) and [Semantic Versioning](https://semver.org/).
 
+## [0.4.3] - 2026-12-25 (Cloudflare Tunnel Cold-Start Timeout & Edge Warmup)
+
+### Fixed
+- `vscode-extension/src/extension.ts`: Raised `pingSession` timeout from `8s` to `20s` to accommodate Cloudflare Quick Tunnel cold-start DNS/TLS latency (measured `4.6s` cold / `2.5s` warm in live E2E test).
+- `daemon/internal/runner/runner.go`: Added `waitForEndpoint` check against `<tunnelURL>/api/status` (up to `20s`) before printing the Join Code so the tunnel edge is warm before collaborators connect.
+
 ## [0.4.2] - 2026-12-25 (CPU-Only Testing Flag `--no-gpu`)
 
 ### Added

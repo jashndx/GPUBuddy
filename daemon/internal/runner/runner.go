@@ -208,6 +208,11 @@ func Share(opts ShareOptions) error {
 			return fmt.Errorf("start cloudflared tunnel: %w", err)
 		}
 		publicURL = tun.URL
+		// Quick tunnels need a few seconds for DNS + edge propagation before clients connect.
+		fmt.Println("Waiting for Cloudflare tunnel edge to propagate...")
+		if err := waitForEndpoint(ctx, publicURL, token, 20*time.Second); err != nil {
+			fmt.Printf("Warning: tunnel not yet reachable from this host (%v); it may still be propagating.\n", err)
+		}
 	}
 
 	code, err := joincode.Encode(joincode.Payload{
@@ -377,9 +382,13 @@ func Kill() error {
 }
 
 func waitForJupyter(ctx context.Context, port int, token string, timeout time.Duration) error {
+	return waitForEndpoint(ctx, fmt.Sprintf("http://127.0.0.1:%d", port), token, timeout)
+}
+
+func waitForEndpoint(ctx context.Context, baseURL, token string, timeout time.Duration) error {
 	deadline := time.Now().Add(timeout)
-	client := &http.Client{Timeout: 2 * time.Second}
-	checkURL := fmt.Sprintf("http://127.0.0.1:%d/api/status?token=%s", port, token)
+	client := &http.Client{Timeout: 5 * time.Second}
+	checkURL := fmt.Sprintf("%s/api/status?token=%s", strings.TrimRight(baseURL, "/"), token)
 
 	for time.Now().Before(deadline) {
 		select {

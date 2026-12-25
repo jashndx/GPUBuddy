@@ -101,7 +101,7 @@ function pingSession(
       finish(() =>
         reject(new Error("Timed out reaching remote GPU server (/api/status)."))
       );
-    }, 8000);
+    }, 20000);
 
     const cancelDisp = token?.onCancellationRequested(() => {
       req.destroy();
