@@ -1,0 +1,46 @@
+package docker
+
+import (
+	"slices"
+	"testing"
+)
+
+func TestBuildRunArgsSecurityFlags(t *testing.T) {
+	args, err := BuildRunArgs(RunConfig{
+		SessionID:     "abc123def456",
+		ContainerName: "gpubuddy-abc123def456",
+		Image:         "gpubuddy-runtime:dev",
+		GPU:           "0",
+		Memory:        "16g",
+		ShmSize:       "2g",
+		HostPort:      18888,
+		WorkspaceDir:  "/tmp/gpubuddy-abc123def456",
+		Token:         "0123456789abcdef0123456789abcdef0123456789abcdef0123456789abcdef",
+		TTLSeconds:    7200,
+	})
+	if err != nil {
+		t.Fatalf("BuildRunArgs failed: %v", err)
+	}
+
+	required := []string{
+		"--cap-drop=ALL",
+		"--security-opt=no-new-privileges",
+		"--shm-size=2g",
+		"--memory=16g",
+		"device=0",
+		"127.0.0.1:18888:8888",
+		"AUTO_TTL_SECONDS=7200",
+	}
+	for _, want := range required {
+		if !slices.Contains(args, want) {
+			t.Errorf("missing required arg %q in %v", want, args)
+		}
+	}
+
+	forbidden := []string{"--network=host", "--privileged", "/var/run/docker.sock:/var/run/docker.sock"}
+	for _, bad := range forbidden {
+		if slices.Contains(args, bad) {
+			t.Errorf("forbidden arg %q present in %v", bad, args)
+		}
+	}
+}

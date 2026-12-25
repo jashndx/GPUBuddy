@@ -1,0 +1,108 @@
+// Package tunnel manages a cloudflared quick tunnel and extracts its public URL.
+package tunnel
+
+import (
+	"bufio"
+	"context"
+	"fmt"
+	"io"
+	"os/exec"
+	"regexp"
+	"sync"
+	"time"
+)
+
+// tryCloudflareURLRe matches ephemeral quick-tunnel URLs printed by cloudflared.
+var tryCloudflareURLRe = regexp.MustCompile(`https://[a-z0-9-]+\.trycloudflare\.com`)
+
+// Tunnel represents a running cloudflared quick tunnel process.
+type Tunnel struct {
+	URL    string
+	cmd    *exec.Cmd
+	cancel context.CancelFunc
+	once   sync.Once
+}
+
+// ExtractURL returns the first https://*.trycloudflare.com URL found in text.
+func ExtractURL(text string) (string, bool) {
+	match := tryCloudflareURLRe.FindString(text)
+	if match == "" {
+		return "", false
+	}
+	return match, true
+}
+
+// Start launches `cloudflared tunnel --url http://127.0.0.1:<localPort>` and waits
+// up to timeout for the assigned trycloudflare.com URL.
+func Start(parentCtx context.Context, localPort int, timeout time.Duration) (*Tunnel, error) {
+	ctx, cancel := context.WithCancel(parentCtx)
+	targetURL := fmt.Sprintf("http://127.0.0.1:%d", localPort)
+	cmd := exec.CommandContext(ctx, "cloudflared", "tunnel", "--no-autoupdate", "--url", targetURL)
+
+	stderr, err := cmd.StderrPipe()
+	if err != nil {
+		cancel()
+		return nil, fmt.Errorf("cloudflared stderr pipe: %w", err)
+	}
+	stdout, err := cmd.StdoutPipe()
+	if err != nil {
+		cancel()
+		return nil, fmt.Errorf("cloudflared stdout pipe: %w", err)
+	}
+
+	if err := cmd.Start(); err != nil {
+		cancel()
+		return nil, fmt.Errorf("start cloudflared: %w", err)
+	}
+
+	urlCh := make(chan string, 1)
+	scan := func(r io.Reader) {
+		scanner := bufio.NewScanner(r)
+		for scanner.Scan() {
+			if found, ok := ExtractURL(scanner.Text()); ok {
+				select {
+				case urlCh <- found:
+				default:
+				}
+			}
+		}
+	}
+	go scan(stderr)
+	go scan(stdout)
+
+	timer := time.NewTimer(timeout)
+	defer timer.Stop()
+
+	select {
+	case assigned := <-urlCh:
+		return &Tunnel{
+			URL:    assigned,
+			cmd:    cmd,
+			cancel: cancel,
+		}, nil
+	case <-timer.C:
+		cancel()
+		_ = cmd.Wait()
+		return nil, fmt.Errorf("timed out after %s waiting for cloudflared URL", timeout)
+	case <-parentCtx.Done():
+		cancel()
+		_ = cmd.Wait()
+		return nil, parentCtx.Err()
+	}
+}
+
+// Stop terminates the cloudflared process immediately and waits briefly for exit.
+func (t *Tunnel) Stop() {
+	if t == nil {
+		return
+	}
+	t.once.Do(func() {
+		if t.cancel != nil {
+			t.cancel()
+		}
+		if t.cmd != nil && t.cmd.Process != nil {
+			_ = t.cmd.Process.Kill()
+			_ = t.cmd.Wait()
+		}
+	})
+}

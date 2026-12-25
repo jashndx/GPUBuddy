@@ -3,6 +3,30 @@
 All notable changes to **GPUBuddy** are documented in this file.
 Format follows [Keep a Changelog](https://keepachangelog.com/en/1.1.0/) and [Semantic Versioning](https://semver.org/).
 
+## [0.2.0] - 2026-12-25 (Phase 2: Go Host Daemon `gpud`)
+
+### Added
+- `daemon/go.mod`: Zero-dependency Go 1.22 module (`github.com/jashndx/GPUBuddy/daemon`).
+- `daemon/cmd/gpud/main.go`: Stdlib `flag` CLI exposing `gpud share`, `gpud status`, `gpud kill`, and `gpud version`.
+- `daemon/internal/joincode`: Cryptographic 256-bit token & session ID generation, URL-safe `GPUB-<base64url>` encode/decode, HTTPS/localhost validation, expiry check, and unit tests.
+- `daemon/internal/ttl`: Human-friendly TTL parser (`1s..7d`, supports `d`/`h`/`m`/`s`), ceiling seconds helper for `AUTO_TTL_SECONDS`, `HH:MM:SS` countdown formatter, and unit tests.
+- `daemon/internal/preflight`: Friendly checks for Docker daemon, `nvidia-smi`, NVIDIA Container Toolkit, `cloudflared`, plus CSV GPU metrics parser and unit tests.
+- `daemon/internal/docker`: Loopback ephemeral port allocator and hardened `docker run` argument builder (`--cap-drop=ALL`, `--security-opt=no-new-privileges`, `--shm-size`, `--memory`, `--gpus`, `-p 127.0.0.1:<port>:8888`, no `--network=host`, no Docker socket mount) with unit tests.
+- `daemon/internal/tunnel`: `cloudflared` quick-tunnel launcher and `https://*.trycloudflare.com` URL extractor with unit tests.
+- `daemon/internal/proxy`: In-process `httputil.ReverseProxy` routing Jupyter HTTP/WebSockets and exposing a constant-time token-protected `/gpubuddy/metrics` endpoint over the same tunnel, with `httptest` unit tests.
+- `daemon/internal/session`: Atomic `0600` session state persistence (`~/.gpubuddy/session.json`, no token stored at rest) with unit tests.
+- `daemon/internal/runner`: Full `share` / `status` / `kill` lifecycle orchestration with live countdown ticker and deterministic cleanup on TTL expiry, `SIGINT`, `SIGTERM`, or `gpud kill`.
+
+### Architectural Decisions
+- **Q1 (A):** Stdlib `flag` chosen over Cobra for zero external dependencies and smaller auditable binary.
+- **Q2 (A):** Reverse proxy sidecar allows `/gpubuddy/metrics` over the single `cloudflared` tunnel URL.
+- **Q3 (A):** `filepath.Join(os.TempDir(), "gpubuddy-"+sessionID)` preserves `/tmp/gpubuddy-<id>` on Linux/WSL2 while working cross-platform on Windows.
+- **Q4 (A):** Hard-fail on missing `cloudflared` (with explicit `--no-tunnel` flag for local loopback testing).
+- **Q5 (A):** `gpud kill` signals `gpud share` PID with 5s grace wait, then falls back to `docker rm -f` and state cleanup.
+
+### Rollback & Escape Plan
+- Phase 2 lives solely under `daemon/` on branch `feat/phase2-daemon`; revert cleanly via `git revert` without impacting Phase 1 (`runtime/`).
+
 ## [0.1.1] - 2026-12-25 (Phase 1 Test Suite & Overflow Hardening)
 
 ### Added

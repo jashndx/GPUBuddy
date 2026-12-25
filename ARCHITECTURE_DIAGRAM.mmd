@@ -1,20 +1,29 @@
 flowchart LR
-    subgraph Host["Host Machine (Phase 2: gpud - planned)"]
-        WS_HOST["/tmp/gpubuddy-&lt;session-id&gt;"]
-        LOCAL_PORT["127.0.0.1:&lt;random-port&gt;"]
+    subgraph Host["Host Machine (Phase 2: daemon/ gpud)"]
+        CLI["gpud CLI\n(share | status | kill)"]
+        State["~/.gpubuddy/session.json\n(mode 0600, no token)"]
+        Proxy["Reverse Proxy\n127.0.0.1:&lt;proxy-port&gt;"]
+        Metrics["/gpubuddy/metrics\n(constant-time token\n+ nvidia-smi CSV)"]
+        Tunnel["cloudflared quick tunnel\nhttps://*.trycloudflare.com"]
+        WS_HOST["&lt;tmp&gt;/gpubuddy-&lt;session-id&gt;"]
+        LOCAL_PORT["127.0.0.1:&lt;jup-port&gt;"]
     end
 
     subgraph Runtime["Phase 1: Isolated GPU Runtime (runtime/)"]
         TINI["PID 1: tini -- entrypoint.sh"]
         GUARDS["Fail-Fast Guards\n(non-root, JUPYTER_TOKEN &gt;= 32,\nAUTO_TTL_SECONDS, port, /workspace)"]
         TIMEOUT["GNU timeout\n--signal=TERM --kill-after=15"]
-        JUPYTER["jupyter-server\n0.0.0.0:8888 (UID 1000)\nallow_root=False\nallow_unauthenticated_access=False"]
-        CFG["/etc/gpubuddy/jupyter_server_config.py\n(mode 0444)"]
+        JUPYTER["jupyter-server\n0.0.0.0:8888 (UID 1000)\nallow_root=False"]
         WS_CONT["/workspace (bind mount)"]
     end
 
+    CLI --> State
+    CLI --> Tunnel
+    CLI --> LOCAL_PORT
+    Tunnel --> Proxy
+    Proxy -- "/gpubuddy/metrics" --> Metrics
+    Proxy -- "/* (HTTP + WebSocket)" --> LOCAL_PORT
     WS_HOST -- "rw mount" --> WS_CONT
     LOCAL_PORT -- "published port" --> JUPYTER
     TINI --> GUARDS --> TIMEOUT --> JUPYTER
-    CFG -. "defense-in-depth" .-> JUPYTER
     JUPYTER --> WS_CONT
