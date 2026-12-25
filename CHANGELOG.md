@@ -3,6 +3,116 @@
 All notable changes to **GPUBuddy** are documented in this file.
 Format follows [Keep a Changelog](https://keepachangelog.com/en/1.1.0/) and [Semantic Versioning](https://semver.org/).
 
+## [0.4.0] - 2026-12-25 (End-to-End Edge-Case Hardening)
+
+### Added / Hardened
+- **Phase 1 (`runtime/`)**:
+  - `runtime/jupyter_server_config.py`: Disabled unused browser terminal endpoint by default (`terminals_enabled = False`, opt-in via `GPUBUDDY_ENABLE_TERMINALS=1`) to shrink attack surface and silence `TermSocket` warning. Added unit test in `runtime/tests/test_jupyter_server_config.py`.
+- **Phase 2 (`daemon/`)**:
+  - `daemon/internal/docker/docker.go`: Added `--rm` (auto-removes exited container if `gpud` dies before cleanup) and `--pids-limit=512` (fork-bomb protection), verified in `docker_test.go`.
+  - `daemon/internal/tunnel/tunnel.go`: Added `Done()` / `Err()` crash watcher so `gpud` immediately detects unexpected `cloudflared` exits instead of leaving a dead Join Code with a running container.
+  - `daemon/internal/proxy/proxy.go`: Added per-client sliding-window rate limiter on `/gpubuddy/metrics` (`20 req / 10s`, returns HTTP `429` + `Retry-After: 10`), verified in `proxy_test.go`.
+  - `daemon/internal/runner/runner.go`: Watches `tun.Done()`, tolerates transient Docker daemon hiccups (2-strike check), auto-prunes stale `~/.gpubuddy/session.json` in `gpud status`, and prints a Join Code private-sharing security notice.
+- **Phase 3 (`vscode-extension/`)**:
+  - `vscode-extension/src/joincode.ts`: Added `computeClockOffsetMs()` and `getAdjustedRemainingMs()` for HTTP `Date`-header clock-skew compensation, with unit tests in `joincode.test.ts`.
+  - `vscode-extension/src/extension.ts`: Persists session metadata in `globalState` and token in encrypted `vscode.SecretStorage` so status bar countdown survives folder opens/window reloads; adds 30s live heartbeat (3-strike transient tolerance, immediate disconnect on `401`/`403`); adds **`GPUBuddy: Copy Server URI`** command and status bar QuickPick menu (`Copy Server URI` / `Select Jupyter Kernel` / `Disconnect`).
+
+### Verified
+- Phase 1 Python `unittest`: **13/13 passed**
+- Phase 1 `entrypoint.sh` tests: **18/18 passed**
+- Phase 2 static Go audit: **17/17 `.go` files passed** (`go build`/`go test` still require Go 1.22+ installed)
+- Phase 3 `npm run compile` + `npm test`: **0 errors, 7/7 passed**
+
+### Rollback & Escape Plan
+- All hardening changes are additive and backward-compatible; revert commit via `git revert` if needed. To re-enable Jupyter browser terminals, set `GPUBUDDY_ENABLE_TERMINALS=1`.
+
+## [0.3.5] - 2026-12-25 (Fix Non-Root `!pip install` UX)
+
+### Fixed
+- `runtime/Dockerfile`: Pre-create `/home/gpubuddy/.local/bin` and Python's version-specific `site.getusersitepackages()` directory at build time and add `/home/gpubuddy/.local/bin` to `PATH`. Fixes `ModuleNotFoundError` immediately after `!pip install <pkg>` in running kernels and removes the `not on PATH` warning.
+
+### Verified
+- Live hardened container check (`--cap-drop=ALL --security-opt=no-new-privileges`): `EXISTS: True`, `IN_SYSPATH: True`, `BIN_IN_PATH: True`, live `pip install` → immediate `import` succeeded (`LIVE_IMPORT_OK: 1.17.0`).
+- `runtime/tests/test_dockerfile_security.py`: **7/7 passed**.
+
+## [0.3.4] - 2026-12-25 (Runtime Stress Test Suite)
+
+### Added
+- `runtime/tests/stress_test.py`: Safe, bounded live stress test suite covering in-container security posture (`uid`, `CapEff`, `NoNewPrivs`, read-only config, no `docker.sock`), 200-request concurrent HTTP auth flood (25 workers), `/dev/shm` 4-worker IPC (128 MB), cgroup OOM containment, crash-safe `AUTO_TTL_SECONDS` kill under CPU spin, and token non-leakage.
+
+### Verified
+- All 7 stress checks passed in 26s against `gpubuddy-runtime:dev` (100/100 HTTP 403 unauth, 100/100 HTTP 200 auth, 128 MB `/dev/shm` in 0.66s, `OOMKilled=true` exit 137, TTL stop in 6.5s exit 124).
+
+## [0.3.3] - 2026-12-25 (Graceful Handling of Unregistered Jupyter Settings)
+
+### Fixed
+- `vscode-extension/src/extension.ts`: Gracefully handle missing/unregistered `jupyter.jupyterServerType` and `jupyter.jupyterServerURI` settings (when `ms-toolsai.jupyter` is absent or uses newer schema) without crashing; always copy the remote server URI to clipboard and display the live status bar countdown.
+
+## [0.3.2] - 2026-12-25 (VS Code Extension Host `fetch` Hang Fix)
+
+### Fixed
+- `vscode-extension/src/extension.ts`: Replaced `fetch()` + `AbortController` in `pingSession()` with Node built-in `http`/`https` (`Connection: close`, `res.resume()`, hard 8s timeout, and `CancellationToken` support) to eliminate indefinite hangs in VS Code's Electron Extension Host. Made the verification progress notification cancellable.
+
+### Added
+- `vscode-extension/.vscode/launch.json` & `tasks.json` (local dev launch configs for `F5` debugging).
+
+## [0.3.1] - 2026-12-25 (Live Docker Smoke Test Fix)
+
+### Fixed
+- `runtime/Dockerfile`: Set `JUPYTER_CONFIG_DIR=/home/${USER_NAME}/.jupyter` (writable by UID `1000`) while keeping `/etc/gpubuddy/jupyter_server_config.py` read-only (`0444`). Fixes `PermissionError: '/etc/gpubuddy/migrated'` caught during live Docker smoke testing.
+- `runtime/smoke_test.sh`: Auto-detect `python3` vs `python` and convert temp bind-mount paths with `cygpath -w` on Windows Git Bash.
+
+### Verified
+- Live Docker smoke tests (`gpubuddy-runtime:dev` built on `python:3.11-slim`): **12/12 passed** (auth `403`/`200`, non-root UID `1000`, token non-leakage, `AUTO_TTL_SECONDS=5` auto-stop with exit code `124`).
+
+## [0.3.0] - 2026-12-25 (Phase 3: VS Code Extension & Documentation)
+
+### Added
+- `vscode-extension/package.json` & `tsconfig.json`: VS Code extension manifest registering `GPUBuddy: Connect with Code` (`gpubuddy.connectWithCode`) and `GPUBuddy: Disconnect` (`gpubuddy.disconnect`), plus configurable `gpubuddy.warnBeforeExpiryMinutes`.
+- `vscode-extension/src/joincode.ts`: Pure TypeScript Join Code decoder/validator (`GPUB-` prefix, base64url JSON, HTTPS/localhost check, `>= 32`-char token policy, ISO/RFC3339 expiry check), countdown formatter, and Jupyter URI builder.
+- `vscode-extension/src/extension.ts`: Prompts for Join Code (masked input), validates expiry, pings `<url>/api/status?token=<token>`, updates VS Code status bar every second (`⚡ <gpu> • <HH:MM> left`) with 5-minute warning highlight + toast, registers remote Jupyter settings (saving previous values for restore on disconnect), and opens the kernel selector prompt.
+- `vscode-extension/src/test/joincode.test.ts`: Node built-in `node:test` suite for Join Code decoding, expiry, formatting, and URI construction.
+- `README.md`: Complete prerequisites (Linux + NVIDIA Container Toolkit, Windows WSL2 + Docker Desktop, `cloudflared`), quickstart commands, and security model.
+
+### Rollback & Escape Plan
+- Phase 3 is isolated under `vscode-extension/` and `README.md` on branch `feat/phase3-vscode-extension`. Revert cleanly via `git revert` without impacting Phases 1 or 2.
+
+## [0.2.1] - 2026-12-25 (Phase 2 Audit, Hardening & Expanded Unit Tests)
+
+### Fixed
+- `daemon/internal/docker/docker.go`: Pass `-e JUPYTER_TOKEN` by name only and supply its value via `cmd.Env` so the session token never appears in `docker run` argv / `ps`.
+- `daemon/internal/joincode/joincode.go`: Reject all Unicode whitespace and control characters (`unicode.IsSpace` / `unicode.IsControl`) for full parity with Phase 1 runtime policy.
+- `daemon/internal/runner/runner.go`: Skip the 5s `gpud kill` wait immediately when `proc.Signal(syscall.SIGTERM)` returns an error (e.g., on Windows where `SIGTERM` is unsupported).
+- `daemon/internal/runner/runner.go`: Validate `--mem` / `--shm` against `^[1-9][0-9]*[bkmg]?$` instead of only checking non-empty.
+
+### Added
+- `daemon/internal/runner/runner_test.go`: Unit tests for `ValidateMemoryArg`.
+- Expanded `daemon/internal/docker/docker_test.go` (asserts secret token value absent from argv) and `daemon/internal/joincode/joincode_test.go` (control-char token rejection).
+
+## [0.2.0] - 2026-12-25 (Phase 2: Go Host Daemon `gpud`)
+
+### Added
+- `daemon/go.mod`: Zero-dependency Go 1.22 module (`github.com/jashndx/GPUBuddy/daemon`).
+- `daemon/cmd/gpud/main.go`: Stdlib `flag` CLI exposing `gpud share`, `gpud status`, `gpud kill`, and `gpud version`.
+- `daemon/internal/joincode`: Cryptographic 256-bit token & session ID generation, URL-safe `GPUB-<base64url>` encode/decode, HTTPS/localhost validation, expiry check, and unit tests.
+- `daemon/internal/ttl`: Human-friendly TTL parser (`1s..7d`, supports `d`/`h`/`m`/`s`), ceiling seconds helper for `AUTO_TTL_SECONDS`, `HH:MM:SS` countdown formatter, and unit tests.
+- `daemon/internal/preflight`: Friendly checks for Docker daemon, `nvidia-smi`, NVIDIA Container Toolkit, `cloudflared`, plus CSV GPU metrics parser and unit tests.
+- `daemon/internal/docker`: Loopback ephemeral port allocator and hardened `docker run` argument builder (`--cap-drop=ALL`, `--security-opt=no-new-privileges`, `--shm-size`, `--memory`, `--gpus`, `-p 127.0.0.1:<port>:8888`, no `--network=host`, no Docker socket mount) with unit tests.
+- `daemon/internal/tunnel`: `cloudflared` quick-tunnel launcher and `https://*.trycloudflare.com` URL extractor with unit tests.
+- `daemon/internal/proxy`: In-process `httputil.ReverseProxy` routing Jupyter HTTP/WebSockets and exposing a constant-time token-protected `/gpubuddy/metrics` endpoint over the same tunnel, with `httptest` unit tests.
+- `daemon/internal/session`: Atomic `0600` session state persistence (`~/.gpubuddy/session.json`, no token stored at rest) with unit tests.
+- `daemon/internal/runner`: Full `share` / `status` / `kill` lifecycle orchestration with live countdown ticker and deterministic cleanup on TTL expiry, `SIGINT`, `SIGTERM`, or `gpud kill`.
+
+### Architectural Decisions
+- **Q1 (A):** Stdlib `flag` chosen over Cobra for zero external dependencies and smaller auditable binary.
+- **Q2 (A):** Reverse proxy sidecar allows `/gpubuddy/metrics` over the single `cloudflared` tunnel URL.
+- **Q3 (A):** `filepath.Join(os.TempDir(), "gpubuddy-"+sessionID)` preserves `/tmp/gpubuddy-<id>` on Linux/WSL2 while working cross-platform on Windows.
+- **Q4 (A):** Hard-fail on missing `cloudflared` (with explicit `--no-tunnel` flag for local loopback testing).
+- **Q5 (A):** `gpud kill` signals `gpud share` PID with 5s grace wait, then falls back to `docker rm -f` and state cleanup.
+
+### Rollback & Escape Plan
+- Phase 2 lives solely under `daemon/` on branch `feat/phase2-daemon`; revert cleanly via `git revert` without impacting Phase 1 (`runtime/`).
+
 ## [0.1.1] - 2026-12-25 (Phase 1 Test Suite & Overflow Hardening)
 
 ### Added

@@ -37,7 +37,9 @@ RUN apt-get update && apt-get install --no-install-recommends -y \
         ca-certificates \
     && rm -rf /var/lib/apt/lists/*
 
-# Create dedicated non-root user and group with predictable UID/GID
+# Create dedicated non-root user and group with predictable UID/GID.
+# Pre-create user site-packages and ~/.local/bin so Python adds USER_SITE to sys.path
+# on kernel startup — making `!pip install <pkg>` immediately importable without a restart.
 RUN groupadd --gid "${USER_GID}" "${USER_NAME}" \
     && useradd --uid "${USER_UID}" --gid "${USER_GID}" \
                --create-home --home-dir "/home/${USER_NAME}" \
@@ -45,6 +47,7 @@ RUN groupadd --gid "${USER_GID}" "${USER_NAME}" \
     && mkdir -p \
         /workspace \
         /etc/gpubuddy \
+        "/home/${USER_NAME}/.local/bin" \
         "/home/${USER_NAME}/.local/share/jupyter/runtime" \
         "/home/${USER_NAME}/.jupyter" \
         "/home/${USER_NAME}/.ipython" \
@@ -67,11 +70,16 @@ COPY --chmod=0755 entrypoint.sh /usr/local/bin/entrypoint.sh
 # Drop root privileges permanently
 USER ${USER_UID}:${USER_GID}
 ENV HOME=/home/${USER_NAME} \
+    PATH="/home/${USER_NAME}/.local/bin:${PATH}" \
     XDG_DATA_HOME=/home/${USER_NAME}/.local/share \
     XDG_CONFIG_HOME=/home/${USER_NAME}/.config \
-    JUPYTER_CONFIG_DIR=/etc/gpubuddy \
+    JUPYTER_CONFIG_DIR=/home/${USER_NAME}/.jupyter \
     JUPYTER_DATA_DIR=/home/${USER_NAME}/.local/share/jupyter \
     JUPYTER_RUNTIME_DIR=/home/${USER_NAME}/.local/share/jupyter/runtime
+
+# Ensure Python's version-specific USER_SITE directory exists for the non-root user
+# (works across any BASE_IMAGE Python version, e.g. 3.10, 3.11, 3.12).
+RUN python -c "import os, site; os.makedirs(site.getusersitepackages(), exist_ok=True)"
 
 WORKDIR /workspace
 VOLUME ["/workspace"]

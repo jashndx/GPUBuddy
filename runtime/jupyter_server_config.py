@@ -65,7 +65,10 @@ c.ServerApp.allow_unauthenticated_access = False
 c.PasswordIdentityProvider.hashed_password = ""
 c.ServerApp.disable_check_xsrf = False
 
-# --- Hygiene & Logging ---
+# --- Hygiene, Hardening & Logging ---
 c.FileContentsManager.delete_to_trash = False
+# Disable unused browser terminal endpoint by default (eliminates TermSocket surface).
+# Opt back in explicitly with GPUBUDDY_ENABLE_TERMINALS=1 if needed.
+c.ServerApp.terminals_enabled = os.environ.get("GPUBUDDY_ENABLE_TERMINALS", "0") == "1"
 c.ServerApp.terminado_settings = {"shell_command": ["/bin/bash"]}
 c.ServerApp.log_level = os.environ.get("JUPYTER_LOG_LEVEL", "INFO")
