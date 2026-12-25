@@ -3,6 +3,18 @@
 All notable changes to **GPUBuddy** are documented in this file.
 Format follows [Keep a Changelog](https://keepachangelog.com/en/1.1.0/) and [Semantic Versioning](https://semver.org/).
 
+## [0.3.0] - 2026-12-25 (Phase 3: VS Code Extension & Documentation)
+
+### Added
+- `vscode-extension/package.json` & `tsconfig.json`: VS Code extension manifest registering `GPUBuddy: Connect with Code` (`gpubuddy.connectWithCode`) and `GPUBuddy: Disconnect` (`gpubuddy.disconnect`), plus configurable `gpubuddy.warnBeforeExpiryMinutes`.
+- `vscode-extension/src/joincode.ts`: Pure TypeScript Join Code decoder/validator (`GPUB-` prefix, base64url JSON, HTTPS/localhost check, `>= 32`-char token policy, ISO/RFC3339 expiry check), countdown formatter, and Jupyter URI builder.
+- `vscode-extension/src/extension.ts`: Prompts for Join Code (masked input), validates expiry, pings `<url>/api/status?token=<token>`, updates VS Code status bar every second (`⚡ <gpu> • <HH:MM> left`) with 5-minute warning highlight + toast, registers remote Jupyter settings (saving previous values for restore on disconnect), and opens the kernel selector prompt.
+- `vscode-extension/src/test/joincode.test.ts`: Node built-in `node:test` suite for Join Code decoding, expiry, formatting, and URI construction.
+- `README.md`: Complete prerequisites (Linux + NVIDIA Container Toolkit, Windows WSL2 + Docker Desktop, `cloudflared`), quickstart commands, and security model.
+
+### Rollback & Escape Plan
+- Phase 3 is isolated under `vscode-extension/` and `README.md` on branch `feat/phase3-vscode-extension`. Revert cleanly via `git revert` without impacting Phases 1 or 2.
+
 ## [0.2.1] - 2026-12-25 (Phase 2 Audit, Hardening & Expanded Unit Tests)
 
 ### Fixed

@@ -1,4 +1,10 @@
 flowchart LR
+    subgraph Client["Collaborator (Phase 3: vscode-extension/)"]
+        Ext["VS Code Extension\nConnect with Code / Disconnect"]
+        StatusBar["Status Bar\n⚡ GPU • HH:MM left\n(warns at 5m)"]
+        JupClient["VS Code Jupyter Extension\n(.ipynb kernel picker)"]
+    end
+
     subgraph Host["Host Machine (Phase 2: daemon/ gpud)"]
         CLI["gpud CLI\n(share | status | kill)"]
         State["~/.gpubuddy/session.json\n(mode 0600, no token)"]
@@ -17,6 +23,10 @@ flowchart LR
         WS_CONT["/workspace (bind mount)"]
     end
 
+    Ext -- "GPUB-... decode + /api/status" --> Tunnel
+    Ext --> StatusBar
+    Ext --> JupClient
+    JupClient -- "HTTPS + WebSocket" --> Tunnel
     CLI --> State
     CLI --> Tunnel
     CLI --> LOCAL_PORT

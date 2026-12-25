@@ -6,7 +6,7 @@ GPUBuddy lets a host lend an isolated GPU session with a TTL timer and a Join Co
 The repository is built in 3 phases:
 1. **Phase 1 (`runtime/`) — Completed:** Sandboxed non-root CUDA + Jupyter Server Docker runtime with crash-safe TTL and strict token auth.
 2. **Phase 2 (`daemon/`) — Completed:** Go CLI (`gpud`) managing Docker lifecycle, `cloudflared` tunnel, Join Codes, and token-protected GPU metrics proxy.
-3. **Phase 3 (`vscode-extension/`) — Planned:** TypeScript VS Code extension connecting via Join Code and updating the status bar countdown.
+3. **Phase 3 (`vscode-extension/`) — Completed:** TypeScript VS Code extension connecting via Join Code, pinging `/api/status`, registering remote Jupyter settings, and showing a live status bar countdown.
 
 See [ARCHITECTURE_DIAGRAM.mmd](file:///d:/Strawberries/GPUBuddy/ARCHITECTURE_DIAGRAM.mmd) for the live system diagram.
 
