@@ -3,6 +3,16 @@
 All notable changes to **GPUBuddy** are documented in this file.
 Format follows [Keep a Changelog](https://keepachangelog.com/en/1.1.0/) and [Semantic Versioning](https://semver.org/).
 
+## [0.1.1] - 2026-12-25 (Phase 1 Test Suite & Overflow Hardening)
+
+### Added
+- `runtime/tests/test_jupyter_server_config.py`: 5 `unittest` suites covering token min-length boundary (`31` vs `32`), invalid/whitespace/control characters without token leakage, port boundaries (`1024`, `8888`, `65535`), defaults, and log-level override.
+- `runtime/tests/test_dockerfile_security.py`: 7 static security & packaging tests verifying pinned configurable `BASE_IMAGE`, no `ENV JUPYTER_TOKEN`, token-free `HEALTHCHECK`, non-root `USER`, `tini` entrypoint, least-privilege `COPY --chmod`, allowlist `.dockerignore`, and LF line endings.
+- `runtime/tests/test_entrypoint.sh`: 18 offline behavioral unit tests against `runtime/entrypoint.sh` (using mocked `id`) covering root UID `0` refusal, token/TTL/port validation, 64-bit integer overflow cases, JSON log validity, escaping, and token non-leakage.
+
+### Fixed
+- `runtime/entrypoint.sh`: Added digit-length guards (`${#TTL_SECONDS} -gt 7` and `${#PORT} -gt 5`) before integer comparisons to prevent 64-bit signed bash arithmetic wrap-around (e.g., `9223372036854775808` wrapping negative).
+
 ## [0.1.0] - 2026-12-25 (Phase 1: Isolated GPU Runtime)
 
 ### Added

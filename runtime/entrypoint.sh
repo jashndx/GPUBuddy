@@ -59,14 +59,14 @@ if [[ ! "${TTL_SECONDS}" =~ ^[1-9][0-9]*$ ]]; then
     exit "${EX_USAGE}"
 fi
 
-if [[ "${TTL_SECONDS}" -gt "${MAX_TTL_SECONDS}" ]]; then
+if [[ "${#TTL_SECONDS}" -gt 7 ]] || [[ "${TTL_SECONDS}" -gt "${MAX_TTL_SECONDS}" ]]; then
     log_json "error" "runtime.ttl_out_of_range" "AUTO_TTL_SECONDS exceeds maximum allowed value of ${MAX_TTL_SECONDS} seconds." >&2
     exit "${EX_USAGE}"
 fi
 
 # 4. Validate JUPYTER_PORT (unprivileged port range 1024-65535)
 PORT="${JUPYTER_PORT:-8888}"
-if [[ ! "${PORT}" =~ ^[1-9][0-9]*$ ]] || [[ "${PORT}" -lt 1024 ]] || [[ "${PORT}" -gt 65535 ]]; then
+if [[ ! "${PORT}" =~ ^[1-9][0-9]*$ ]] || [[ "${#PORT}" -gt 5 ]] || [[ "${PORT}" -lt 1024 ]] || [[ "${PORT}" -gt 65535 ]]; then
     log_json "error" "runtime.port_invalid" "JUPYTER_PORT must be an integer between 1024 and 65535." >&2
     exit "${EX_USAGE}"
 fi
