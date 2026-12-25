@@ -5,6 +5,7 @@ import (
 	"context"
 	"fmt"
 	"net"
+	"os"
 	"os/exec"
 	"strings"
 	"time"
@@ -80,7 +81,9 @@ func BuildRunArgs(cfg RunConfig) ([]string, error) {
 		"--security-opt=no-new-privileges",
 		"-p", fmt.Sprintf("127.0.0.1:%d:8888", cfg.HostPort),
 		"-v", cfg.WorkspaceDir + ":/workspace",
-		"-e", "JUPYTER_TOKEN=" + cfg.Token,
+		// Pass JUPYTER_TOKEN by name only; StartContainer supplies the value via cmd.Env
+		// so the secret is never visible in process argv / `ps`.
+		"-e", "JUPYTER_TOKEN",
 		"-e", fmt.Sprintf("AUTO_TTL_SECONDS=%d", cfg.TTLSeconds),
 		"-e", "SESSION_ID=" + cfg.SessionID,
 		"-e", "JUPYTER_PORT=8888",
@@ -95,6 +98,7 @@ func StartContainer(ctx context.Context, cfg RunConfig) (string, error) {
 		return "", err
 	}
 	cmd := exec.CommandContext(ctx, "docker", args...)
+	cmd.Env = append(os.Environ(), "JUPYTER_TOKEN="+cfg.Token)
 	out, err := cmd.CombinedOutput()
 	if err != nil {
 		return "", fmt.Errorf("start container %s failed: %w (%s)", cfg.ContainerName, err, strings.TrimSpace(string(out)))

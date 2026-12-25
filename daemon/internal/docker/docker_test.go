@@ -29,12 +29,19 @@ func TestBuildRunArgsSecurityFlags(t *testing.T) {
 		"--memory=16g",
 		"device=0",
 		"127.0.0.1:18888:8888",
+		"JUPYTER_TOKEN",
 		"AUTO_TTL_SECONDS=7200",
 	}
 	for _, want := range required {
 		if !slices.Contains(args, want) {
 			t.Errorf("missing required arg %q in %v", want, args)
 		}
+	}
+
+	// Ensure secret token value itself never appears on argv.
+	secretArg := "JUPYTER_TOKEN=0123456789abcdef0123456789abcdef0123456789abcdef0123456789abcdef"
+	if slices.Contains(args, secretArg) {
+		t.Error("secret token value must not be passed inline in docker run argv")
 	}
 
 	forbidden := []string{"--network=host", "--privileged", "/var/run/docker.sock:/var/run/docker.sock"}

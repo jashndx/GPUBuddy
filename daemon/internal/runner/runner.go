@@ -11,6 +11,7 @@ import (
 	"os"
 	"os/signal"
 	"path/filepath"
+	"regexp"
 	"strings"
 	"syscall"
 	"time"
@@ -295,14 +296,16 @@ func Kill() error {
 
 	if st.PID > 0 {
 		if proc, err := os.FindProcess(st.PID); err == nil {
-			_ = proc.Signal(syscall.SIGTERM)
-			deadline := time.Now().Add(5 * time.Second)
-			for time.Now().Before(deadline) {
-				if _, err := session.Load(statePath); errors.Is(err, session.ErrNoSession) {
-					fmt.Printf("Session %s terminated cleanly.\n", st.SessionID)
-					return nil
+			// On Windows, SIGTERM is unsupported and returns an error immediately; skip waiting if signaling fails.
+			if sigErr := proc.Signal(syscall.SIGTERM); sigErr == nil {
+				deadline := time.Now().Add(5 * time.Second)
+				for time.Now().Before(deadline) {
+					if _, err := session.Load(statePath); errors.Is(err, session.ErrNoSession) {
+						fmt.Printf("Session %s terminated cleanly.\n", st.SessionID)
+						return nil
+					}
+					time.Sleep(250 * time.Millisecond)
 				}
-				time.Sleep(250 * time.Millisecond)
 			}
 		}
 	}
@@ -344,11 +347,13 @@ func waitForJupyter(ctx context.Context, port int, token string, timeout time.Du
 	return fmt.Errorf("timed out after %s waiting for /api/status", timeout)
 }
 
-// ValidateMemoryArg performs basic sanity checking on --mem / --shm strings.
+var memSizeRe = regexp.MustCompile(`^[1-9][0-9]*[bkmg]?$`)
+
+// ValidateMemoryArg validates Docker --memory / --shm-size values (e.g., 512m, 2g, 16g).
 func ValidateMemoryArg(name, val string) error {
 	s := strings.TrimSpace(strings.ToLower(val))
-	if s == "" {
-		return fmt.Errorf("--%s cannot be empty", name)
+	if !memSizeRe.MatchString(s) {
+		return fmt.Errorf("--%s must be a positive Docker size like 512m, 2g, or 16g (got %q)", name, val)
 	}
 	return nil
 }

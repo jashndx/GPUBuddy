@@ -3,6 +3,18 @@
 All notable changes to **GPUBuddy** are documented in this file.
 Format follows [Keep a Changelog](https://keepachangelog.com/en/1.1.0/) and [Semantic Versioning](https://semver.org/).
 
+## [0.2.1] - 2026-12-25 (Phase 2 Audit, Hardening & Expanded Unit Tests)
+
+### Fixed
+- `daemon/internal/docker/docker.go`: Pass `-e JUPYTER_TOKEN` by name only and supply its value via `cmd.Env` so the session token never appears in `docker run` argv / `ps`.
+- `daemon/internal/joincode/joincode.go`: Reject all Unicode whitespace and control characters (`unicode.IsSpace` / `unicode.IsControl`) for full parity with Phase 1 runtime policy.
+- `daemon/internal/runner/runner.go`: Skip the 5s `gpud kill` wait immediately when `proc.Signal(syscall.SIGTERM)` returns an error (e.g., on Windows where `SIGTERM` is unsupported).
+- `daemon/internal/runner/runner.go`: Validate `--mem` / `--shm` against `^[1-9][0-9]*[bkmg]?$` instead of only checking non-empty.
+
+### Added
+- `daemon/internal/runner/runner_test.go`: Unit tests for `ValidateMemoryArg`.
+- Expanded `daemon/internal/docker/docker_test.go` (asserts secret token value absent from argv) and `daemon/internal/joincode/joincode_test.go` (control-char token rejection).
+
 ## [0.2.0] - 2026-12-25 (Phase 2: Go Host Daemon `gpud`)
 
 ### Added

@@ -54,6 +54,7 @@ func TestDecodeRejectsMalformed(t *testing.T) {
 		{"missing url", Prefix + base64.RawURLEncoding.EncodeToString([]byte(`{"token":"` + strings.Repeat("a", 32) + `","gpu":"RTX","expiresAt":"2030-01-01T00:00:00Z"}`)), ErrInvalidPayload},
 		{"insecure non-local http", Prefix + base64.RawURLEncoding.EncodeToString([]byte(`{"url":"http://example.com","token":"` + strings.Repeat("a", 32) + `","gpu":"RTX","expiresAt":"2030-01-01T00:00:00Z"}`)), ErrInvalidPayload},
 		{"short token", Prefix + base64.RawURLEncoding.EncodeToString([]byte(`{"url":"https://a.trycloudflare.com","token":"short","gpu":"RTX","expiresAt":"2030-01-01T00:00:00Z"}`)), ErrInvalidPayload},
+		{"control char token", Prefix + base64.RawURLEncoding.EncodeToString([]byte(`{"url":"https://a.trycloudflare.com","token":"` + strings.Repeat("a", 20) + `\u001f` + strings.Repeat("b", 20) + `","gpu":"RTX","expiresAt":"2030-01-01T00:00:00Z"}`)), ErrInvalidPayload},
 		{"bad expiresAt", Prefix + base64.RawURLEncoding.EncodeToString([]byte(`{"url":"https://a.trycloudflare.com","token":"` + strings.Repeat("a", 32) + `","gpu":"RTX","expiresAt":"not-a-date"}`)), ErrInvalidPayload},
 	}
 

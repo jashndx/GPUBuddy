@@ -12,6 +12,7 @@ import (
 	"net/url"
 	"strings"
 	"time"
+	"unicode"
 )
 
 const (
@@ -85,8 +86,10 @@ func (p Payload) Validate() error {
 	if len(p.Token) < MinTokenLength {
 		return fmt.Errorf("%w: token must be at least %d characters", ErrInvalidPayload, MinTokenLength)
 	}
-	if strings.ContainsAny(p.Token, " \t\r\n") {
-		return fmt.Errorf("%w: token must not contain whitespace", ErrInvalidPayload)
+	for _, r := range p.Token {
+		if unicode.IsSpace(r) || unicode.IsControl(r) {
+			return fmt.Errorf("%w: token must not contain whitespace or control characters", ErrInvalidPayload)
+		}
 	}
 	if strings.TrimSpace(p.GPU) == "" {
 		return fmt.Errorf("%w: gpu is required", ErrInvalidPayload)
