@@ -18,7 +18,9 @@
     "Notebooks"
   ],
   "activationEvents": [
+    "onStartupFinished",
     "onCommand:gpubuddy.connectWithCode",
+    "onCommand:gpubuddy.copyServerUri",
     "onCommand:gpubuddy.disconnect"
   ],
   "main": "./out/extension.js",
@@ -27,6 +29,10 @@
       {
         "command": "gpubuddy.connectWithCode",
         "title": "GPUBuddy: Connect with Code"
+      },
+      {
+        "command": "gpubuddy.copyServerUri",
+        "title": "GPUBuddy: Copy Server URI"
       },
       {
         "command": "gpubuddy.disconnect",

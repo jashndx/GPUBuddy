@@ -75,4 +75,21 @@ func TestProxyMetricsAuthAndUpstream(t *testing.T) {
 	if resp.StatusCode != http.StatusOK {
 		t.Fatalf("expected 200 from upstream proxy, got %d", resp.StatusCode)
 	}
+
+	// 5. Rate limiting kicks in on burst probes to /gpubuddy/metrics
+	saw429 := false
+	for i := 0; i < metricsRateLimitMax+5; i++ {
+		r, err := http.Get(ts.URL + "/gpubuddy/metrics?token=wrong")
+		if err != nil {
+			t.Fatalf("rate limit request %d failed: %v", i, err)
+		}
+		_ = r.Body.Close()
+		if r.StatusCode == http.StatusTooManyRequests {
+			saw429 = true
+			break
+		}
+	}
+	if !saw429 {
+		t.Fatalf("expected HTTP 429 rate limit after burst exceeding %d requests", metricsRateLimitMax)
+	}
 }

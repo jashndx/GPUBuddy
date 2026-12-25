@@ -3,8 +3,10 @@ import { describe, it } from "node:test";
 import {
   JOIN_CODE_PREFIX,
   buildJupyterServerUri,
+  computeClockOffsetMs,
   decodeJoinCode,
   formatRemaining,
+  getAdjustedRemainingMs,
   isExpired,
 } from "../joincode";
 
@@ -104,5 +106,18 @@ describe("expiry and formatting helpers", () => {
       expiresAt: "2030-01-01T00:00:00Z",
     });
     assert.equal(uri, `https://a.trycloudflare.com?token=${VALID_TOKEN}`);
+  });
+
+  it("compensates for client/server clock skew via HTTP Date header", () => {
+    const localNow = Date.parse("2026-12-25T12:00:00Z");
+    const serverDate = "Fri, 25 Dec 2026 12:10:00 GMT"; // server is +10m ahead
+    const offset = computeClockOffsetMs(serverDate, localNow);
+    assert.equal(offset, 10 * 60_000);
+    assert.equal(computeClockOffsetMs(undefined, localNow), 0);
+    assert.equal(computeClockOffsetMs("not-a-date", localNow), 0);
+
+    // Expires at 12:15 UTC -> with +10m offset, only 5m actually remain (not 15m).
+    const rem = getAdjustedRemainingMs("2026-12-25T12:15:00Z", offset, localNow);
+    assert.equal(rem, 5 * 60_000);
   });
 });

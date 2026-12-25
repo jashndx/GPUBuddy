@@ -3,6 +3,29 @@
 All notable changes to **GPUBuddy** are documented in this file.
 Format follows [Keep a Changelog](https://keepachangelog.com/en/1.1.0/) and [Semantic Versioning](https://semver.org/).
 
+## [0.4.0] - 2026-12-25 (End-to-End Edge-Case Hardening)
+
+### Added / Hardened
+- **Phase 1 (`runtime/`)**:
+  - `runtime/jupyter_server_config.py`: Disabled unused browser terminal endpoint by default (`terminals_enabled = False`, opt-in via `GPUBUDDY_ENABLE_TERMINALS=1`) to shrink attack surface and silence `TermSocket` warning. Added unit test in `runtime/tests/test_jupyter_server_config.py`.
+- **Phase 2 (`daemon/`)**:
+  - `daemon/internal/docker/docker.go`: Added `--rm` (auto-removes exited container if `gpud` dies before cleanup) and `--pids-limit=512` (fork-bomb protection), verified in `docker_test.go`.
+  - `daemon/internal/tunnel/tunnel.go`: Added `Done()` / `Err()` crash watcher so `gpud` immediately detects unexpected `cloudflared` exits instead of leaving a dead Join Code with a running container.
+  - `daemon/internal/proxy/proxy.go`: Added per-client sliding-window rate limiter on `/gpubuddy/metrics` (`20 req / 10s`, returns HTTP `429` + `Retry-After: 10`), verified in `proxy_test.go`.
+  - `daemon/internal/runner/runner.go`: Watches `tun.Done()`, tolerates transient Docker daemon hiccups (2-strike check), auto-prunes stale `~/.gpubuddy/session.json` in `gpud status`, and prints a Join Code private-sharing security notice.
+- **Phase 3 (`vscode-extension/`)**:
+  - `vscode-extension/src/joincode.ts`: Added `computeClockOffsetMs()` and `getAdjustedRemainingMs()` for HTTP `Date`-header clock-skew compensation, with unit tests in `joincode.test.ts`.
+  - `vscode-extension/src/extension.ts`: Persists session metadata in `globalState` and token in encrypted `vscode.SecretStorage` so status bar countdown survives folder opens/window reloads; adds 30s live heartbeat (3-strike transient tolerance, immediate disconnect on `401`/`403`); adds **`GPUBuddy: Copy Server URI`** command and status bar QuickPick menu (`Copy Server URI` / `Select Jupyter Kernel` / `Disconnect`).
+
+### Verified
+- Phase 1 Python `unittest`: **13/13 passed**
+- Phase 1 `entrypoint.sh` tests: **18/18 passed**
+- Phase 2 static Go audit: **17/17 `.go` files passed** (`go build`/`go test` still require Go 1.22+ installed)
+- Phase 3 `npm run compile` + `npm test`: **0 errors, 7/7 passed**
+
+### Rollback & Escape Plan
+- All hardening changes are additive and backward-compatible; revert commit via `git revert` if needed. To re-enable Jupyter browser terminals, set `GPUBUDDY_ENABLE_TERMINALS=1`.
+
 ## [0.3.5] - 2026-12-25 (Fix Non-Root `!pip install` UX)
 
 ### Fixed

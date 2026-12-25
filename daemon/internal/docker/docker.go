@@ -11,6 +11,9 @@ import (
 	"time"
 )
 
+// DefaultPidsLimit protects the host from fork bombs or runaway multiprocessing.
+const DefaultPidsLimit = 512
+
 // RunConfig configures a GPUBuddy isolated runtime container.
 type RunConfig struct {
 	SessionID     string
@@ -19,6 +22,7 @@ type RunConfig struct {
 	GPU           string
 	Memory        string
 	ShmSize       string
+	PidsLimit     int
 	HostPort      int
 	WorkspaceDir  string
 	Token         string
@@ -57,6 +61,9 @@ func BuildRunArgs(cfg RunConfig) ([]string, error) {
 	if strings.TrimSpace(cfg.ShmSize) == "" {
 		cfg.ShmSize = "2g"
 	}
+	if cfg.PidsLimit <= 0 {
+		cfg.PidsLimit = DefaultPidsLimit
+	}
 	if cfg.HostPort < 1024 || cfg.HostPort > 65535 {
 		return nil, fmt.Errorf("host port %d must be between 1024 and 65535", cfg.HostPort)
 	}
@@ -71,12 +78,13 @@ func BuildRunArgs(cfg RunConfig) ([]string, error) {
 	}
 
 	return []string{
-		"run", "-d",
+		"run", "-d", "--rm",
 		"--name", cfg.ContainerName,
 		"--label", "gpubuddy.session=" + cfg.SessionID,
 		"--gpus", "device=" + cfg.GPU,
 		"--shm-size=" + cfg.ShmSize,
 		"--memory=" + cfg.Memory,
+		fmt.Sprintf("--pids-limit=%d", cfg.PidsLimit),
 		"--cap-drop=ALL",
 		"--security-opt=no-new-privileges",
 		"-p", fmt.Sprintf("127.0.0.1:%d:8888", cfg.HostPort),

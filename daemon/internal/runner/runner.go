@@ -221,11 +221,18 @@ func Share(opts ShareOptions) error {
 	fmt.Println("------------------------------------------------------------")
 	fmt.Println("  JOIN CODE (paste into VS Code: GPUBuddy: Connect with Code):")
 	fmt.Printf("  %s\n", code)
+	fmt.Println("  SECURITY: Share privately only — anyone with this code has full container access until TTL or `gpud kill`.")
 	fmt.Println("============================================================")
 	fmt.Println("Press Ctrl+C or run `gpud kill` to terminate and release VRAM.")
 
 	ticker := time.NewTicker(time.Second)
 	defer ticker.Stop()
+
+	var tunDone <-chan struct{}
+	if tun != nil {
+		tunDone = tun.Done()
+	}
+	dockerMisses := 0
 
 	for {
 		remaining := time.Until(expiresAt)
@@ -239,10 +246,22 @@ func Share(opts ShareOptions) error {
 		case <-ctx.Done():
 			cleanup("signal received")
 			return nil
+		case <-tunDone:
+			err := tun.Err()
+			cleanup("cloudflared tunnel exited unexpectedly")
+			if err != nil {
+				return fmt.Errorf("cloudflared tunnel crashed: %w", err)
+			}
+			return fmt.Errorf("cloudflared tunnel exited unexpectedly")
 		case <-ticker.C:
 			if !docker.IsRunning(context.Background(), containerName) {
-				cleanup("container exited")
-				return nil
+				dockerMisses++
+				if dockerMisses >= 2 {
+					cleanup("container exited")
+					return nil
+				}
+			} else {
+				dockerMisses = 0
 			}
 		}
 	}
@@ -267,8 +286,14 @@ func Status() error {
 	exp, _ := time.Parse(time.RFC3339, st.ExpiresAt)
 	remaining := time.Until(exp)
 
+	if !running {
+		_ = session.Remove(statePath)
+		fmt.Printf("No active GPUBuddy session (pruned stale session %s; workspace: %s).\n", st.SessionID, st.WorkspaceDir)
+		return nil
+	}
+
 	fmt.Printf("Session ID:  %s\n", st.SessionID)
-	fmt.Printf("Status:      %s\n", map[bool]string{true: "RUNNING", false: "STOPPED"}[running])
+	fmt.Printf("Status:      RUNNING\n")
 	fmt.Printf("GPU:         %s (index %s)\n", st.GPUName, st.GPU)
 	fmt.Printf("Container:   %s\n", st.ContainerName)
 	fmt.Printf("Memory/SHM:  %s / %s\n", st.Memory, st.ShmSize)

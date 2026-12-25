@@ -13,10 +13,55 @@ import (
 	"net/http/httputil"
 	"net/url"
 	"strings"
+	"sync"
 	"time"
 
 	"github.com/jashndx/GPUBuddy/daemon/internal/preflight"
 )
+
+const (
+	metricsRateLimitMax    = 20
+	metricsRateLimitWindow = 10 * time.Second
+)
+
+type rateLimiter struct {
+	mu      sync.Mutex
+	buckets map[string][]time.Time
+}
+
+func newRateLimiter() *rateLimiter {
+	return &rateLimiter{buckets: make(map[string][]time.Time)}
+}
+
+func (rl *rateLimiter) allow(key string, now time.Time) bool {
+	rl.mu.Lock()
+	defer rl.mu.Unlock()
+	cutoff := now.Add(-metricsRateLimitWindow)
+	prev := rl.buckets[key]
+	kept := prev[:0]
+	for _, ts := range prev {
+		if ts.After(cutoff) {
+			kept = append(kept, ts)
+		}
+	}
+	if len(kept) >= metricsRateLimitMax {
+		rl.buckets[key] = kept
+		return false
+	}
+	rl.buckets[key] = append(kept, now)
+	return true
+}
+
+func clientKey(r *http.Request) string {
+	if cfIP := strings.TrimSpace(r.Header.Get("CF-Connecting-IP")); cfIP != "" {
+		return cfIP
+	}
+	host, _, err := net.SplitHostPort(r.RemoteAddr)
+	if err == nil && host != "" {
+		return host
+	}
+	return r.RemoteAddr
+}
 
 // MetricsFunc retrieves the latest GPU metrics snapshot.
 type MetricsFunc func(ctx context.Context) (preflight.GPUMetrics, error)
@@ -38,10 +83,18 @@ func NewHandler(upstream *url.URL, token string, metricsFn MetricsFunc) http.Han
 		})
 	}
 
+	limiter := newRateLimiter()
 	mux := http.NewServeMux()
 	mux.HandleFunc("/gpubuddy/metrics", func(w http.ResponseWriter, r *http.Request) {
 		if r.Method != http.MethodGet {
 			w.WriteHeader(http.StatusMethodNotAllowed)
+			return
+		}
+		if !limiter.allow(clientKey(r), time.Now()) {
+			w.Header().Set("Content-Type", "application/json")
+			w.Header().Set("Retry-After", "10")
+			w.WriteHeader(http.StatusTooManyRequests)
+			_ = json.NewEncoder(w).Encode(map[string]string{"error": "rate limit exceeded"})
 			return
 		}
 		if !authorized(r, token) {

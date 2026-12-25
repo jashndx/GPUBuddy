@@ -23,10 +23,12 @@ func TestBuildRunArgsSecurityFlags(t *testing.T) {
 	}
 
 	required := []string{
+		"--rm",
 		"--cap-drop=ALL",
 		"--security-opt=no-new-privileges",
 		"--shm-size=2g",
 		"--memory=16g",
+		"--pids-limit=512",
 		"device=0",
 		"127.0.0.1:18888:8888",
 		"JUPYTER_TOKEN",

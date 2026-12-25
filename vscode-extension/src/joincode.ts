@@ -112,3 +112,33 @@ export function buildJupyterServerUri(payload: JoinCodePayload): string {
   const sep = payload.url.includes("?") ? "&" : "?";
   return `${payload.url}${sep}token=${encodeURIComponent(payload.token)}`;
 }
+
+/**
+ * Computes server-minus-local clock offset (ms) from an HTTP Date header so
+ * client countdowns and expiry checks stay accurate even under local clock skew.
+ */
+export function computeClockOffsetMs(
+  serverDateHeader: string | undefined,
+  localNowMs: number = Date.now()
+): number {
+  if (!serverDateHeader) {
+    return 0;
+  }
+  const serverMs = Date.parse(serverDateHeader);
+  if (Number.isNaN(serverMs)) {
+    return 0;
+  }
+  return serverMs - localNowMs;
+}
+
+export function getAdjustedRemainingMs(
+  expiresAt: string,
+  clockOffsetMs: number,
+  localNowMs: number = Date.now()
+): number {
+  const expiresMs = Date.parse(expiresAt);
+  if (Number.isNaN(expiresMs)) {
+    return 0;
+  }
+  return expiresMs - (localNowMs + clockOffsetMs);
+}

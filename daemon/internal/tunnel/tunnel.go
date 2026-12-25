@@ -20,7 +20,28 @@ type Tunnel struct {
 	URL    string
 	cmd    *exec.Cmd
 	cancel context.CancelFunc
+	done   chan struct{}
+	waitMu sync.Mutex
+	err    error
 	once   sync.Once
+}
+
+// Done is closed when the cloudflared process exits (cleanly or unexpectedly).
+func (t *Tunnel) Done() <-chan struct{} {
+	if t == nil {
+		return nil
+	}
+	return t.done
+}
+
+// Err returns the exit error of the cloudflared process after Done() closes.
+func (t *Tunnel) Err() error {
+	if t == nil {
+		return nil
+	}
+	t.waitMu.Lock()
+	defer t.waitMu.Unlock()
+	return t.err
 }
 
 // ExtractURL returns the first https://*.trycloudflare.com URL found in text.
@@ -75,11 +96,20 @@ func Start(parentCtx context.Context, localPort int, timeout time.Duration) (*Tu
 
 	select {
 	case assigned := <-urlCh:
-		return &Tunnel{
+		t := &Tunnel{
 			URL:    assigned,
 			cmd:    cmd,
 			cancel: cancel,
-		}, nil
+			done:   make(chan struct{}),
+		}
+		go func() {
+			err := cmd.Wait()
+			t.waitMu.Lock()
+			t.err = err
+			t.waitMu.Unlock()
+			close(t.done)
+		}()
+		return t, nil
 	case <-timer.C:
 		cancel()
 		_ = cmd.Wait()
@@ -91,7 +121,7 @@ func Start(parentCtx context.Context, localPort int, timeout time.Duration) (*Tu
 	}
 }
 
-// Stop terminates the cloudflared process immediately and waits briefly for exit.
+// Stop terminates the cloudflared process immediately and waits for exit.
 func (t *Tunnel) Stop() {
 	if t == nil {
 		return
@@ -102,7 +132,12 @@ func (t *Tunnel) Stop() {
 		}
 		if t.cmd != nil && t.cmd.Process != nil {
 			_ = t.cmd.Process.Kill()
-			_ = t.cmd.Wait()
+		}
+		if t.done != nil {
+			select {
+			case <-t.done:
+			case <-time.After(3 * time.Second):
+			}
 		}
 	})
 }

@@ -4,34 +4,57 @@ import * as vscode from "vscode";
 import {
   JoinCodePayload,
   buildJupyterServerUri,
+  computeClockOffsetMs,
   decodeJoinCode,
   formatRemaining,
-  isExpired,
+  getAdjustedRemainingMs,
 } from "./joincode";
+
+interface StoredSessionMeta {
+  url: string;
+  gpu: string;
+  expiresAt: string;
+  clockOffsetMs: number;
+}
 
 interface ActiveSession {
   payload: JoinCodePayload;
   serverUri: string;
+  clockOffsetMs: number;
   timer: NodeJS.Timeout;
+  heartbeatTimer: NodeJS.Timeout;
+  heartbeatFailures: number;
   warnedLowTtl: boolean;
+}
+
+class AuthError extends Error {
+  constructor(message: string) {
+    super(message);
+    this.name = "AuthError";
+  }
 }
 
 const STATE_PREV_SERVER_TYPE = "gpubuddy.previousJupyterServerType";
 const STATE_PREV_SERVER_URI = "gpubuddy.previousJupyterServerUri";
+const STATE_SESSION_META = "gpubuddy.activeSessionMeta";
+const SECRET_SESSION_TOKEN = "gpubuddy.activeSessionToken";
+const HEARTBEAT_INTERVAL_MS = 30_000;
+const MAX_TRANSIENT_HEARTBEAT_FAILURES = 3;
 
 let statusBarItem: vscode.StatusBarItem | undefined;
 let activeSession: ActiveSession | undefined;
+let extensionContextRef: vscode.ExtensionContext | undefined;
 
 function pingSession(
   payload: JoinCodePayload,
   token?: vscode.CancellationToken
-): Promise<void> {
+): Promise<{ clockOffsetMs: number }> {
   const statusUrl = new URL(
     `${payload.url}/api/status?token=${encodeURIComponent(payload.token)}`
   );
   const client = statusUrl.protocol === "https:" ? https : http;
 
-  return new Promise<void>((resolve, reject) => {
+  return new Promise<{ clockOffsetMs: number }>((resolve, reject) => {
     let settled = false;
     const finish = (fn: () => void) => {
       if (!settled) {
@@ -47,11 +70,15 @@ function pingSession(
       { headers: { Accept: "application/json", Connection: "close" } },
       (res) => {
         const status = res.statusCode ?? 0;
-        res.resume(); // Always drain response so socket closes immediately.
+        const dateHeader = Array.isArray(res.headers.date)
+          ? res.headers.date[0]
+          : res.headers.date;
+        res.resume(); // Drain response so socket closes immediately.
+
         if (status === 401 || status === 403) {
           finish(() =>
             reject(
-              new Error(
+              new AuthError(
                 "Authentication rejected by remote GPU server (invalid or revoked token)."
               )
             )
@@ -64,7 +91,8 @@ function pingSession(
           );
           return;
         }
-        finish(resolve);
+        const clockOffsetMs = computeClockOffsetMs(dateHeader);
+        finish(() => resolve({ clockOffsetMs }));
       }
     );
 
@@ -92,12 +120,35 @@ function getWarningThresholdMs(): number {
   return Math.max(1, mins) * 60 * 1000;
 }
 
+async function persistSession(
+  context: vscode.ExtensionContext,
+  payload: JoinCodePayload,
+  clockOffsetMs: number
+): Promise<void> {
+  const meta: StoredSessionMeta = {
+    url: payload.url,
+    gpu: payload.gpu,
+    expiresAt: payload.expiresAt,
+    clockOffsetMs,
+  };
+  await context.globalState.update(STATE_SESSION_META, meta);
+  await context.secrets.store(SECRET_SESSION_TOKEN, payload.token);
+}
+
+async function clearPersistedSession(context: vscode.ExtensionContext): Promise<void> {
+  await context.globalState.update(STATE_SESSION_META, undefined);
+  await context.secrets.delete(SECRET_SESSION_TOKEN);
+}
+
 function updateStatusBar(): void {
   if (!statusBarItem || !activeSession) {
     return;
   }
   const expiresMs = Date.parse(activeSession.payload.expiresAt);
-  const remainingMs = expiresMs - Date.now();
+  const remainingMs = getAdjustedRemainingMs(
+    activeSession.payload.expiresAt,
+    activeSession.clockOffsetMs
+  );
 
   if (remainingMs <= 0) {
     const gpu = activeSession.payload.gpu;
@@ -109,10 +160,9 @@ function updateStatusBar(): void {
   }
 
   const warnThresholdMs = getWarningThresholdMs();
-  const label = `$(zap) ${activeSession.payload.gpu} • ${formatRemaining(remainingMs)}`;
-  statusBarItem.text = label;
-  statusBarItem.tooltip = `Connected to GPUBuddy (${activeSession.payload.url})\nExpires: ${new Date(expiresMs).toLocaleString()}\nClick to disconnect`;
-  statusBarItem.command = "gpubuddy.disconnect";
+  statusBarItem.text = `$(zap) ${activeSession.payload.gpu} • ${formatRemaining(remainingMs)}`;
+  statusBarItem.tooltip = `Connected to GPUBuddy (${activeSession.payload.url})\nExpires: ${new Date(expiresMs).toLocaleString()}\nClick for options (Copy URI, Select Kernel, Disconnect)`;
+  statusBarItem.command = "gpubuddy.statusMenu";
 
   if (remainingMs <= warnThresholdMs) {
     statusBarItem.backgroundColor = new vscode.ThemeColor("statusBarItem.warningBackground");
@@ -128,6 +178,41 @@ function updateStatusBar(): void {
   }
 
   statusBarItem.show();
+}
+
+async function runHeartbeat(): Promise<void> {
+  if (!activeSession) {
+    return;
+  }
+  const current = activeSession;
+  try {
+    const { clockOffsetMs } = await pingSession(current.payload);
+    if (activeSession !== current) {
+      return;
+    }
+    current.clockOffsetMs = clockOffsetMs;
+    current.heartbeatFailures = 0;
+  } catch (err) {
+    if (activeSession !== current) {
+      return;
+    }
+    if (err instanceof AuthError) {
+      const gpu = current.payload.gpu;
+      await disconnect(false);
+      void vscode.window.showWarningMessage(
+        `GPUBuddy session on ${gpu} was revoked or ended by the host.`
+      );
+      return;
+    }
+    current.heartbeatFailures += 1;
+    if (current.heartbeatFailures >= MAX_TRANSIENT_HEARTBEAT_FAILURES) {
+      const gpu = current.payload.gpu;
+      await disconnect(false);
+      void vscode.window.showWarningMessage(
+        `Lost connection to GPUBuddy host (${gpu}) after ${MAX_TRANSIENT_HEARTBEAT_FAILURES} failed checks. Session disconnected.`
+      );
+    }
+  }
 }
 
 async function registerJupyterSettings(
@@ -186,7 +271,35 @@ async function restoreJupyterSettings(context: vscode.ExtensionContext): Promise
   }
 }
 
-let extensionContextRef: vscode.ExtensionContext | undefined;
+function startActiveSession(
+  context: vscode.ExtensionContext,
+  payload: JoinCodePayload,
+  clockOffsetMs: number
+): string {
+  if (activeSession) {
+    clearInterval(activeSession.timer);
+    clearInterval(activeSession.heartbeatTimer);
+  }
+
+  const serverUri = buildJupyterServerUri(payload);
+  const timer = setInterval(updateStatusBar, 1000);
+  const heartbeatTimer = setInterval(() => {
+    void runHeartbeat();
+  }, HEARTBEAT_INTERVAL_MS);
+
+  activeSession = {
+    payload,
+    serverUri,
+    clockOffsetMs,
+    timer,
+    heartbeatTimer,
+    heartbeatFailures: 0,
+    warnedLowTtl: false,
+  };
+  void persistSession(context, payload, clockOffsetMs);
+  updateStatusBar();
+  return serverUri;
+}
 
 async function connectWithCode(context: vscode.ExtensionContext): Promise<void> {
   const rawCode = await vscode.window.showInputBox({
@@ -219,13 +332,8 @@ async function connectWithCode(context: vscode.ExtensionContext): Promise<void> 
     return;
   }
 
-  if (isExpired(payload.expiresAt)) {
-    void vscode.window.showErrorMessage(
-      `GPUBuddy: This Join Code expired at ${new Date(payload.expiresAt).toLocaleString()}. Ask the host for a new code.`
-    );
-    return;
-  }
-
+  // Ping server first so we can adjust for local/host clock skew using the HTTP Date header.
+  let clockOffsetMs = 0;
   try {
     await vscode.window.withProgress(
       {
@@ -234,7 +342,8 @@ async function connectWithCode(context: vscode.ExtensionContext): Promise<void> 
         cancellable: true,
       },
       async (_progress, cancelToken) => {
-        await pingSession(payload, cancelToken);
+        const res = await pingSession(payload, cancelToken);
+        clockOffsetMs = res.clockOffsetMs;
       }
     );
   } catch (err) {
@@ -243,22 +352,16 @@ async function connectWithCode(context: vscode.ExtensionContext): Promise<void> 
     return;
   }
 
-  if (activeSession) {
-    clearInterval(activeSession.timer);
+  if (getAdjustedRemainingMs(payload.expiresAt, clockOffsetMs) <= 0) {
+    void vscode.window.showErrorMessage(
+      `GPUBuddy: This Join Code expired at ${new Date(payload.expiresAt).toLocaleString()}. Ask the host for a new code.`
+    );
+    return;
   }
 
-  const serverUri = buildJupyterServerUri(payload);
+  const serverUri = startActiveSession(context, payload, clockOffsetMs);
   const registered = await registerJupyterSettings(context, serverUri);
   await vscode.env.clipboard.writeText(serverUri);
-
-  const timer = setInterval(updateStatusBar, 1000);
-  activeSession = {
-    payload,
-    serverUri,
-    timer,
-    warnedLowTtl: false,
-  };
-  updateStatusBar();
 
   const detail = registered
     ? "Server URI configured and copied to clipboard for the Jupyter kernel picker."
@@ -277,9 +380,57 @@ async function connectWithCode(context: vscode.ExtensionContext): Promise<void> 
   }
 }
 
+async function copyServerUri(): Promise<void> {
+  if (!activeSession) {
+    void vscode.window.showInformationMessage("GPUBuddy: No active session to copy.");
+    return;
+  }
+  await vscode.env.clipboard.writeText(activeSession.serverUri);
+  void vscode.window.showInformationMessage(
+    `GPUBuddy: Server URI for ${activeSession.payload.gpu} copied to clipboard.`
+  );
+}
+
+async function showStatusMenu(): Promise<void> {
+  if (!activeSession) {
+    return;
+  }
+  const remaining = formatRemaining(
+    getAdjustedRemainingMs(activeSession.payload.expiresAt, activeSession.clockOffsetMs)
+  );
+  const pick = await vscode.window.showQuickPick(
+    [
+      { label: "$(clippy) Copy Server URI", action: "copy" },
+      { label: "$(server) Select Jupyter Kernel", action: "kernel" },
+      { label: "$(debug-disconnect) Disconnect", action: "disconnect" },
+    ],
+    {
+      title: `GPUBuddy: ${activeSession.payload.gpu} (${remaining})`,
+      placeHolder: "Choose an action",
+    }
+  );
+  if (!pick) {
+    return;
+  }
+  if (pick.action === "copy") {
+    await copyServerUri();
+  } else if (pick.action === "kernel") {
+    try {
+      await vscode.commands.executeCommand("jupyter.selectjupyteruri");
+    } catch {
+      void vscode.window.showWarningMessage(
+        "Install the Microsoft Jupyter extension (ms-toolsai.jupyter) to pick a kernel."
+      );
+    }
+  } else if (pick.action === "disconnect") {
+    await disconnect(true);
+  }
+}
+
 async function disconnect(notify: boolean = true): Promise<void> {
   if (activeSession) {
     clearInterval(activeSession.timer);
+    clearInterval(activeSession.heartbeatTimer);
     activeSession = undefined;
   }
   if (statusBarItem) {
@@ -287,12 +438,50 @@ async function disconnect(notify: boolean = true): Promise<void> {
     statusBarItem.hide();
   }
   if (extensionContextRef) {
+    await clearPersistedSession(extensionContextRef);
     await restoreJupyterSettings(extensionContextRef);
   }
   if (notify) {
     void vscode.window.showInformationMessage(
       "GPUBuddy: Disconnected and restored Jupyter server settings."
     );
+  }
+}
+
+async function rehydrateSession(context: vscode.ExtensionContext): Promise<void> {
+  const meta = context.globalState.get<StoredSessionMeta>(STATE_SESSION_META);
+  if (!meta) {
+    return;
+  }
+  const token = await context.secrets.get(SECRET_SESSION_TOKEN);
+  if (!token) {
+    await clearPersistedSession(context);
+    await restoreJupyterSettings(context);
+    return;
+  }
+
+  const payload: JoinCodePayload = {
+    url: meta.url,
+    token,
+    gpu: meta.gpu,
+    expiresAt: meta.expiresAt,
+  };
+
+  if (getAdjustedRemainingMs(payload.expiresAt, meta.clockOffsetMs) <= 0) {
+    await disconnect(false);
+    return;
+  }
+
+  try {
+    const { clockOffsetMs } = await pingSession(payload);
+    if (getAdjustedRemainingMs(payload.expiresAt, clockOffsetMs) <= 0) {
+      await disconnect(false);
+      return;
+    }
+    startActiveSession(context, payload, clockOffsetMs);
+  } catch {
+    // Session ended or unreachable while VS Code was reloaded/closed; clean up stale state.
+    await disconnect(false);
   }
 }
 
@@ -303,13 +492,19 @@ export function activate(context: vscode.ExtensionContext): void {
 
   context.subscriptions.push(
     vscode.commands.registerCommand("gpubuddy.connectWithCode", () => connectWithCode(context)),
+    vscode.commands.registerCommand("gpubuddy.copyServerUri", () => copyServerUri()),
+    vscode.commands.registerCommand("gpubuddy.statusMenu", () => showStatusMenu()),
     vscode.commands.registerCommand("gpubuddy.disconnect", () => disconnect(true))
   );
+
+  // Restore active countdown automatically after opening a folder or reloading VS Code.
+  void rehydrateSession(context);
 }
 
 export function deactivate(): void {
   if (activeSession) {
     clearInterval(activeSession.timer);
+    clearInterval(activeSession.heartbeatTimer);
     activeSession = undefined;
   }
 }

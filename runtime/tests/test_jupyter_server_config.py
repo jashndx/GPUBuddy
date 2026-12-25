@@ -47,7 +47,12 @@ class TestJupyterServerConfig(unittest.TestCase):
         self.assertEqual(cfg.PasswordIdentityProvider.hashed_password, "")
         self.assertFalse(cfg.ServerApp.disable_check_xsrf)
         self.assertFalse(cfg.FileContentsManager.delete_to_trash)
+        self.assertFalse(cfg.ServerApp.terminals_enabled)
         self.assertEqual(cfg.ServerApp.log_level, "INFO")
+
+    def test_terminals_opt_in_override(self):
+        cfg = load_config({"JUPYTER_TOKEN": VALID_TOKEN, "GPUBUDDY_ENABLE_TERMINALS": "1"})
+        self.assertTrue(cfg.ServerApp.terminals_enabled)
 
     def test_token_minimum_length_boundary(self):
         # 31 chars must fail; 32 chars must succeed
