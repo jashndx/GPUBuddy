@@ -1,6 +1,7 @@
 import * as net from "node:net";
 import * as tls from "node:tls";
 import * as vscode from "vscode";
+import { LocalTlsBridge, startLocalBridge } from "./bridge";
 import {
   JoinCodePayload,
   buildJupyterServerUri,
@@ -20,6 +21,7 @@ interface StoredSessionMeta {
 interface ActiveSession {
   payload: JoinCodePayload;
   serverUri: string;
+  bridge?: LocalTlsBridge;
   clockOffsetMs: number;
   timer: NodeJS.Timeout;
   heartbeatTimer: NodeJS.Timeout;
@@ -343,17 +345,33 @@ async function restoreJupyterSettings(context: vscode.ExtensionContext): Promise
   }
 }
 
-function startActiveSession(
+async function startActiveSession(
   context: vscode.ExtensionContext,
   payload: JoinCodePayload,
   clockOffsetMs: number
-): string {
+): Promise<string> {
   if (activeSession) {
     clearInterval(activeSession.timer);
     clearInterval(activeSession.heartbeatTimer);
+    await activeSession.bridge?.close();
   }
 
-  const serverUri = buildJupyterServerUri(payload);
+  let bridge: LocalTlsBridge | undefined;
+  let effectiveUri = buildJupyterServerUri(payload);
+  // For remote HTTPS tunnels, start a loopback TCP->TLS bridge so ms-toolsai.jupyter
+  // connects via 127.0.0.1 (immune to VS Code @vscode/proxy-agent / node-fetch stalls).
+  if (payload.url.startsWith("https://")) {
+    try {
+      bridge = await startLocalBridge(payload.url, log);
+      effectiveUri = buildJupyterServerUri({
+        ...payload,
+        url: bridge.url,
+      });
+    } catch (err) {
+      log(`Failed to start local TLS bridge (falling back to direct URL): ${err instanceof Error ? err.message : String(err)}`);
+    }
+  }
+
   const timer = setInterval(updateStatusBar, 1000);
   const heartbeatTimer = setInterval(() => {
     void runHeartbeat();
@@ -361,7 +379,8 @@ function startActiveSession(
 
   activeSession = {
     payload,
-    serverUri,
+    serverUri: effectiveUri,
+    bridge,
     clockOffsetMs,
     timer,
     heartbeatTimer,
@@ -370,7 +389,7 @@ function startActiveSession(
   };
   void persistSession(context, payload, clockOffsetMs);
   updateStatusBar();
-  return serverUri;
+  return effectiveUri;
 }
 
 async function connectWithCode(context: vscode.ExtensionContext): Promise<void> {
@@ -431,7 +450,7 @@ async function connectWithCode(context: vscode.ExtensionContext): Promise<void> 
     return;
   }
 
-  const serverUri = startActiveSession(context, payload, clockOffsetMs);
+  const serverUri = await startActiveSession(context, payload, clockOffsetMs);
   const registered = await registerJupyterSettings(context, serverUri);
   await vscode.env.clipboard.writeText(serverUri);
 
@@ -503,6 +522,7 @@ async function disconnect(notify: boolean = true): Promise<void> {
   if (activeSession) {
     clearInterval(activeSession.timer);
     clearInterval(activeSession.heartbeatTimer);
+    await activeSession.bridge?.close();
     activeSession = undefined;
   }
   if (statusBarItem) {
@@ -550,7 +570,7 @@ async function rehydrateSession(context: vscode.ExtensionContext): Promise<void>
       await disconnect(false);
       return;
     }
-    startActiveSession(context, payload, clockOffsetMs);
+    await startActiveSession(context, payload, clockOffsetMs);
   } catch {
     // Session ended or unreachable while VS Code was reloaded/closed; clean up stale state.
     await disconnect(false);
@@ -579,6 +599,7 @@ export function deactivate(): void {
   if (activeSession) {
     clearInterval(activeSession.timer);
     clearInterval(activeSession.heartbeatTimer);
+    void activeSession.bridge?.close();
     activeSession = undefined;
   }
 }

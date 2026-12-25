@@ -3,6 +3,16 @@
 All notable changes to **GPUBuddy** are documented in this file.
 Format follows [Keep a Changelog](https://keepachangelog.com/en/1.1.0/) and [Semantic Versioning](https://semver.org/).
 
+## [0.4.6] - 2026-12-25 (Loopback TCP→TLS Bridge for VS Code Jupyter Extension)
+
+### Added
+- `vscode-extension/src/bridge.ts` & `src/test/bridge.test.ts`: Zero-dependency loopback-only (`127.0.0.1:0`) TCP→TLS bridge that rewrites `Host`/`Origin` (and forces `Connection: close` for non-Upgrade HTTP while preserving full-duplex Jupyter WebSocket `Upgrade` connections).
+- `vscode-extension/src/extension.ts`: Automatically starts the local TLS bridge for remote `https://` Join Codes and hands `http://127.0.0.1:<bridge-port>/?token=...` to `ms-toolsai.jupyter` so notebook kernels bypass VS Code `@vscode/proxy-agent` / `node-fetch` stalls while keeping strict TLS encryption over the wire to Cloudflare.
+
+### Verified
+- `npm run compile && npm test`: **0 errors, 9/9 passed** (`225ms`).
+- Live bridge test against `https://attorney-caught-combinations-exemption.trycloudflare.com`: `/api/status` (`200`, `2577ms`), `/api/kernelspecs` (`200`, `1603ms`), `/api/kernels` (`200`, `1120ms`).
+
 ## [0.4.5] - 2026-12-25 (Direct `node:tls` / `node:net` Ping Bypassing VS Code Proxy Agent)
 
 ### Fixed
