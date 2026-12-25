@@ -3,6 +3,15 @@
 All notable changes to **GPUBuddy** are documented in this file.
 Format follows [Keep a Changelog](https://keepachangelog.com/en/1.1.0/) and [Semantic Versioning](https://semver.org/).
 
+## [0.3.1] - 2026-12-25 (Live Docker Smoke Test Fix)
+
+### Fixed
+- `runtime/Dockerfile`: Set `JUPYTER_CONFIG_DIR=/home/${USER_NAME}/.jupyter` (writable by UID `1000`) while keeping `/etc/gpubuddy/jupyter_server_config.py` read-only (`0444`). Fixes `PermissionError: '/etc/gpubuddy/migrated'` caught during live Docker smoke testing.
+- `runtime/smoke_test.sh`: Auto-detect `python3` vs `python` and convert temp bind-mount paths with `cygpath -w` on Windows Git Bash.
+
+### Verified
+- Live Docker smoke tests (`gpubuddy-runtime:dev` built on `python:3.11-slim`): **12/12 passed** (auth `403`/`200`, non-root UID `1000`, token non-leakage, `AUTO_TTL_SECONDS=5` auto-stop with exit code `124`).
+
 ## [0.3.0] - 2026-12-25 (Phase 3: VS Code Extension & Documentation)
 
 ### Added

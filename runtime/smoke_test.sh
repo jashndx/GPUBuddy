@@ -15,6 +15,20 @@ VALID_TOKEN="0123456789abcdef0123456789abcdef0123456789abcdef0123456789abcdef"
 HOST_PORT=18888
 CONTAINER_NAME="gpubuddy-smoke-$$"
 TMP_WS="$(mktemp -d)"
+TMP_WS_DOCKER="${TMP_WS}"
+if command -v cygpath >/dev/null 2>&1; then
+    TMP_WS_DOCKER="$(cygpath -w "${TMP_WS}")"
+fi
+
+# Support both Linux (python3) and Windows Git Bash (python).
+if command -v python3 >/dev/null 2>&1 && python3 -c "import sys" >/dev/null 2>&1; then
+    PY=python3
+elif command -v python >/dev/null 2>&1 && python -c "import sys" >/dev/null 2>&1; then
+    PY=python
+else
+    echo "[FAIL] python3 or python is required to run smoke_test.sh" >&2
+    exit 1
+fi
 
 cleanup() {
     docker rm -f "${CONTAINER_NAME}" >/dev/null 2>&1 || true
@@ -62,7 +76,7 @@ docker run -d --name "${CONTAINER_NAME}" \
     --shm-size=2g \
     --memory=4g \
     -p "127.0.0.1:${HOST_PORT}:8888" \
-    -v "${TMP_WS}:/workspace" \
+    -v "${TMP_WS_DOCKER}:/workspace" \
     -e JUPYTER_TOKEN="${VALID_TOKEN}" \
     -e AUTO_TTL_SECONDS=30 \
     -e SESSION_ID="smoke-auth" \
@@ -70,13 +84,13 @@ docker run -d --name "${CONTAINER_NAME}" \
 
 # Wait briefly for jupyter-server to listen
 for _ in $(seq 1 30); do
-    if python3 -c "import urllib.request; urllib.request.urlopen('http://127.0.0.1:${HOST_PORT}/api/status?token=${VALID_TOKEN}', timeout=2)" >/dev/null 2>&1; then
+    if "${PY}" -c "import urllib.request; urllib.request.urlopen('http://127.0.0.1:${HOST_PORT}/api/status?token=${VALID_TOKEN}', timeout=2)" >/dev/null 2>&1; then
         break
     fi
     sleep 1
 done
 
-unauth_code="$(python3 -c "import urllib.request, urllib.error
+unauth_code="$("${PY}" -c "import urllib.request, urllib.error
 try:
     r = urllib.request.urlopen('http://127.0.0.1:${HOST_PORT}/api/status', timeout=3)
     print(r.status)
@@ -85,7 +99,7 @@ except urllib.error.HTTPError as e:
 [[ "${unauth_code}" == "403" ]] || fail "Unauthenticated /api/status returned ${unauth_code} (expected 403)"
 pass "Unauthenticated /api/status returns 403"
 
-auth_code="$(python3 -c "import urllib.request
+auth_code="$("${PY}" -c "import urllib.request
 r = urllib.request.urlopen('http://127.0.0.1:${HOST_PORT}/api/status?token=${VALID_TOKEN}', timeout=3)
 print(r.status)")"
 [[ "${auth_code}" == "200" ]] || fail "Authenticated /api/status returned ${auth_code} (expected 200)"

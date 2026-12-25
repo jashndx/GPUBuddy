@@ -69,7 +69,7 @@ USER ${USER_UID}:${USER_GID}
 ENV HOME=/home/${USER_NAME} \
     XDG_DATA_HOME=/home/${USER_NAME}/.local/share \
     XDG_CONFIG_HOME=/home/${USER_NAME}/.config \
-    JUPYTER_CONFIG_DIR=/etc/gpubuddy \
+    JUPYTER_CONFIG_DIR=/home/${USER_NAME}/.jupyter \
     JUPYTER_DATA_DIR=/home/${USER_NAME}/.local/share/jupyter \
     JUPYTER_RUNTIME_DIR=/home/${USER_NAME}/.local/share/jupyter/runtime
 
