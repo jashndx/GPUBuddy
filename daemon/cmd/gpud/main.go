@@ -46,6 +46,7 @@ func cmdShare(args []string) error {
 	fs := flag.NewFlagSet("share", flag.ContinueOnError)
 	ttlStr := fs.String("ttl", "2h", "Session TTL duration (e.g., 30m, 2h, 1h30m, 1d; max 7d)")
 	gpu := fs.String("gpu", "0", "NVIDIA GPU device index to share")
+	noGPU := fs.Bool("no-gpu", false, "Run without NVIDIA GPU passthrough (CPU-only testing mode)")
 	mem := fs.String("mem", "16g", "Container memory limit (e.g., 8g, 16g)")
 	shm := fs.String("shm", "2g", "Container /dev/shm size for PyTorch DataLoader")
 	cpus := fs.String("cpus", "", "Optional CPU limit (e.g., 4 or 2.5)")
@@ -71,6 +72,7 @@ func cmdShare(args []string) error {
 	return runner.Share(runner.ShareOptions{
 		TTL:      parsedTTL,
 		GPU:      *gpu,
+		NoGPU:    *noGPU,
 		Memory:   *mem,
 		ShmSize:  *shm,
 		CPUs:     *cpus,

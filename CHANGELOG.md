@@ -3,6 +3,12 @@
 All notable changes to **GPUBuddy** are documented in this file.
 Format follows [Keep a Changelog](https://keepachangelog.com/en/1.1.0/) and [Semantic Versioning](https://semver.org/).
 
+## [0.4.2] - 2026-12-25 (CPU-Only Testing Flag `--no-gpu`)
+
+### Added
+- `daemon/cmd/gpud/main.go`, `daemon/internal/runner/runner.go`, `daemon/internal/docker/docker.go`: Added `--no-gpu` flag to `gpud share` to skip `nvidia-smi` / `--gpus` and serve placeholder CPU metrics on `/gpubuddy/metrics`, enabling full two-machine `cloudflared` + VS Code testing without a GPU.
+- `daemon/internal/docker/docker_test.go`: Added `TestBuildRunArgsNoGPU` verifying `--gpus` is omitted when `NoGPU=true`.
+
 ## [0.4.1] - 2026-12-25 (Pre-Release Review Fixes & CI)
 
 ### Fixed

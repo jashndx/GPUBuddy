@@ -78,3 +78,24 @@ func TestBuildRunArgsCustomUserAndCPUs(t *testing.T) {
 		}
 	}
 }
+
+func TestBuildRunArgsNoGPU(t *testing.T) {
+	args, err := BuildRunArgs(RunConfig{
+		SessionID:     "cpu123",
+		ContainerName: "gpubuddy-cpu123",
+		Image:         "gpubuddy-runtime:dev",
+		NoGPU:         true,
+		Memory:        "4g",
+		ShmSize:       "1g",
+		HostPort:      18888,
+		WorkspaceDir:  "/tmp/gpubuddy-cpu123",
+		Token:         "0123456789abcdef0123456789abcdef0123456789abcdef0123456789abcdef",
+		TTLSeconds:    600,
+	})
+	if err != nil {
+		t.Fatalf("BuildRunArgs failed: %v", err)
+	}
+	if slices.Contains(args, "--gpus") {
+		t.Errorf("expected --gpus to be omitted when NoGPU=true, got %v", args)
+	}
+}

@@ -20,6 +20,7 @@ type RunConfig struct {
 	ContainerName string
 	Image         string
 	GPU           string
+	NoGPU         bool
 	Memory        string
 	ShmSize       string
 	CPUs          string
@@ -54,7 +55,7 @@ func BuildRunArgs(cfg RunConfig) ([]string, error) {
 	if strings.TrimSpace(cfg.Image) == "" {
 		return nil, fmt.Errorf("image is required")
 	}
-	if strings.TrimSpace(cfg.GPU) == "" {
+	if !cfg.NoGPU && strings.TrimSpace(cfg.GPU) == "" {
 		return nil, fmt.Errorf("gpu index is required")
 	}
 	if strings.TrimSpace(cfg.Memory) == "" {
@@ -83,7 +84,6 @@ func BuildRunArgs(cfg RunConfig) ([]string, error) {
 		"run", "-d", "--rm",
 		"--name", cfg.ContainerName,
 		"--label", "gpubuddy.session=" + cfg.SessionID,
-		"--gpus", "device=" + cfg.GPU,
 		"--shm-size=" + cfg.ShmSize,
 		"--memory=" + cfg.Memory,
 		fmt.Sprintf("--pids-limit=%d", cfg.PidsLimit),
@@ -91,6 +91,10 @@ func BuildRunArgs(cfg RunConfig) ([]string, error) {
 		"--security-opt=no-new-privileges",
 		"-p", fmt.Sprintf("127.0.0.1:%d:8888", cfg.HostPort),
 		"-v", cfg.WorkspaceDir + ":/workspace",
+	}
+
+	if !cfg.NoGPU {
+		args = append(args, "--gpus", "device="+cfg.GPU)
 	}
 
 	if strings.TrimSpace(cfg.CPUs) != "" {

@@ -34,6 +34,7 @@ const (
 type ShareOptions struct {
 	TTL      time.Duration
 	GPU      string
+	NoGPU    bool
 	Memory   string
 	ShmSize  string
 	CPUs     string
@@ -63,12 +64,17 @@ func Share(opts ShareOptions) error {
 	if err := preflight.CheckDocker(ctx); err != nil {
 		return err
 	}
-	gpuName, err := preflight.CheckNVIDIA(ctx, opts.GPU)
-	if err != nil {
-		return err
-	}
-	if err := preflight.CheckNVIDIAContainerToolkit(ctx); err != nil {
-		fmt.Printf("Warning: %v\n", err)
+	gpuName := "CPU Mode (no GPU)"
+	if !opts.NoGPU {
+		gpuName, err = preflight.CheckNVIDIA(ctx, opts.GPU)
+		if err != nil {
+			return err
+		}
+		if err := preflight.CheckNVIDIAContainerToolkit(ctx); err != nil {
+			fmt.Printf("Warning: %v\n", err)
+		}
+	} else {
+		fmt.Println("Warning: --no-gpu enabled (CPU-only testing mode; GPU passthrough and nvidia-smi metrics disabled).")
 	}
 	if !opts.NoTunnel {
 		if err := preflight.CheckCloudflared(); err != nil {
@@ -158,6 +164,7 @@ func Share(opts ShareOptions) error {
 		ContainerName: containerName,
 		Image:         opts.Image,
 		GPU:           opts.GPU,
+		NoGPU:         opts.NoGPU,
 		Memory:        opts.Memory,
 		ShmSize:       opts.ShmSize,
 		CPUs:          opts.CPUs,
@@ -180,6 +187,13 @@ func Share(opts ShareOptions) error {
 	}
 
 	proxySrv, err = proxy.Start(hostPort, token, func(mCtx context.Context) (preflight.GPUMetrics, error) {
+		if opts.NoGPU {
+			return preflight.GPUMetrics{
+				Name:      "CPU Mode (no GPU)",
+				GPUIndex:  "none",
+				Timestamp: time.Now().UTC().Format(time.RFC3339),
+			}, nil
+		}
 		return preflight.QueryGPUMetrics(mCtx, opts.GPU)
 	})
 	if err != nil {
