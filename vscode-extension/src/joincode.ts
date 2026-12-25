@@ -109,8 +109,9 @@ export function formatRemaining(remainingMs: number): string {
 }
 
 export function buildJupyterServerUri(payload: JoinCodePayload): string {
-  const sep = payload.url.includes("?") ? "&" : "?";
-  return `${payload.url}${sep}token=${encodeURIComponent(payload.token)}`;
+  const base = payload.url.includes("?") ? payload.url : `${payload.url}/`;
+  const sep = base.includes("?") ? "&" : "?";
+  return `${base}${sep}token=${encodeURIComponent(payload.token)}`;
 }
 
 /**

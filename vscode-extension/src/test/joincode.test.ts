@@ -105,7 +105,7 @@ describe("expiry and formatting helpers", () => {
       gpu: "RTX 4060",
       expiresAt: "2030-01-01T00:00:00Z",
     });
-    assert.equal(uri, `https://a.trycloudflare.com?token=${VALID_TOKEN}`);
+    assert.equal(uri, `https://a.trycloudflare.com/?token=${VALID_TOKEN}`);
   });
 
   it("compensates for client/server clock skew via HTTP Date header", () => {
