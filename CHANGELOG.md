@@ -3,6 +3,14 @@
 All notable changes to **GPUBuddy** are documented in this file.
 Format follows [Keep a Changelog](https://keepachangelog.com/en/1.1.0/) and [Semantic Versioning](https://semver.org/).
 
+## [0.3.4] - 2026-12-25 (Runtime Stress Test Suite)
+
+### Added
+- `runtime/tests/stress_test.py`: Safe, bounded live stress test suite covering in-container security posture (`uid`, `CapEff`, `NoNewPrivs`, read-only config, no `docker.sock`), 200-request concurrent HTTP auth flood (25 workers), `/dev/shm` 4-worker IPC (128 MB), cgroup OOM containment, crash-safe `AUTO_TTL_SECONDS` kill under CPU spin, and token non-leakage.
+
+### Verified
+- All 7 stress checks passed in 26s against `gpubuddy-runtime:dev` (100/100 HTTP 403 unauth, 100/100 HTTP 200 auth, 128 MB `/dev/shm` in 0.66s, `OOMKilled=true` exit 137, TTL stop in 6.5s exit 124).
+
 ## [0.3.3] - 2026-12-25 (Graceful Handling of Unregistered Jupyter Settings)
 
 ### Fixed
