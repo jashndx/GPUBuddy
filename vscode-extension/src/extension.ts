@@ -44,6 +44,11 @@ const MAX_TRANSIENT_HEARTBEAT_FAILURES = 3;
 let statusBarItem: vscode.StatusBarItem | undefined;
 let activeSession: ActiveSession | undefined;
 let extensionContextRef: vscode.ExtensionContext | undefined;
+let outputChannel: vscode.OutputChannel | undefined;
+
+function log(msg: string): void {
+  outputChannel?.appendLine(`[${new Date().toISOString()}] ${msg}`);
+}
 
 function pingSession(
   payload: JoinCodePayload,
@@ -53,6 +58,8 @@ function pingSession(
     `${payload.url}/api/status?token=${encodeURIComponent(payload.token)}`
   );
   const client = statusUrl.protocol === "https:" ? https : http;
+  const t0 = Date.now();
+  log(`Pinging ${statusUrl.origin}/api/status (token redacted)`);
 
   return new Promise<{ clockOffsetMs: number }>((resolve, reject) => {
     let settled = false;
@@ -67,13 +74,17 @@ function pingSession(
 
     const req = client.get(
       statusUrl,
-      { headers: { Accept: "application/json", Connection: "close" } },
+      {
+        agent: false, // Bypass VS Code globalAgent/keep-alive pool quirks in Electron.
+        headers: { Accept: "application/json", Connection: "close" },
+      },
       (res) => {
         const status = res.statusCode ?? 0;
         const dateHeader = Array.isArray(res.headers.date)
           ? res.headers.date[0]
           : res.headers.date;
         res.resume(); // Drain response so socket closes immediately.
+        log(`Response HTTP ${status} in ${Date.now() - t0}ms`);
 
         if (status === 401 || status === 403) {
           finish(() =>
@@ -97,6 +108,7 @@ function pingSession(
     );
 
     const hardTimer = setTimeout(() => {
+      log(`Timed out after ${Date.now() - t0}ms waiting for ${statusUrl.origin}/api/status`);
       req.destroy();
       finish(() =>
         reject(new Error("Timed out reaching remote GPU server (/api/status)."))
@@ -104,11 +116,13 @@ function pingSession(
     }, 20000);
 
     const cancelDisp = token?.onCancellationRequested(() => {
+      log("Connection check cancelled by user");
       req.destroy();
       finish(() => reject(new Error("Connection check cancelled.")));
     });
 
     req.on("error", (err) => {
+      log(`Request error after ${Date.now() - t0}ms: ${err.message}`);
       finish(() => reject(err));
     });
   });
@@ -487,8 +501,10 @@ async function rehydrateSession(context: vscode.ExtensionContext): Promise<void>
 
 export function activate(context: vscode.ExtensionContext): void {
   extensionContextRef = context;
+  outputChannel = vscode.window.createOutputChannel("GPUBuddy");
   statusBarItem = vscode.window.createStatusBarItem(vscode.StatusBarAlignment.Left, 100);
-  context.subscriptions.push(statusBarItem);
+  context.subscriptions.push(outputChannel, statusBarItem);
+  log("GPUBuddy extension activated.");
 
   context.subscriptions.push(
     vscode.commands.registerCommand("gpubuddy.connectWithCode", () => connectWithCode(context)),

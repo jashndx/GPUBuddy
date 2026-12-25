@@ -3,6 +3,11 @@
 All notable changes to **GPUBuddy** are documented in this file.
 Format follows [Keep a Changelog](https://keepachangelog.com/en/1.1.0/) and [Semantic Versioning](https://semver.org/).
 
+## [0.4.4] - 2026-12-25 (VS Code Electron HTTPS Agent Fix & Output Channel)
+
+### Fixed
+- `vscode-extension/src/extension.ts`: Passed `agent: false` on `http`/`https.get` in `pingSession()` to bypass VS Code Electron's global agent/keep-alive pool quirks. Added a `GPUBuddy` Output Channel logging connection timing and errors (with token redacted).
+
 ## [0.4.3] - 2026-12-25 (Cloudflare Tunnel Cold-Start Timeout & Edge Warmup)
 
 ### Fixed
