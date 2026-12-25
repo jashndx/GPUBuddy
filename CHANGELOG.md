@@ -3,6 +3,15 @@
 All notable changes to **GPUBuddy** are documented in this file.
 Format follows [Keep a Changelog](https://keepachangelog.com/en/1.1.0/) and [Semantic Versioning](https://semver.org/).
 
+## [0.3.5] - 2026-12-25 (Fix Non-Root `!pip install` UX)
+
+### Fixed
+- `runtime/Dockerfile`: Pre-create `/home/gpubuddy/.local/bin` and Python's version-specific `site.getusersitepackages()` directory at build time and add `/home/gpubuddy/.local/bin` to `PATH`. Fixes `ModuleNotFoundError` immediately after `!pip install <pkg>` in running kernels and removes the `not on PATH` warning.
+
+### Verified
+- Live hardened container check (`--cap-drop=ALL --security-opt=no-new-privileges`): `EXISTS: True`, `IN_SYSPATH: True`, `BIN_IN_PATH: True`, live `pip install` → immediate `import` succeeded (`LIVE_IMPORT_OK: 1.17.0`).
+- `runtime/tests/test_dockerfile_security.py`: **7/7 passed**.
+
 ## [0.3.4] - 2026-12-25 (Runtime Stress Test Suite)
 
 ### Added
