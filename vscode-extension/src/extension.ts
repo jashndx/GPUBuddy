@@ -1,5 +1,5 @@
-import * as http from "node:http";
-import * as https from "node:https";
+import * as net from "node:net";
+import * as tls from "node:tls";
 import * as vscode from "vscode";
 import {
   JoinCodePayload,
@@ -50,6 +50,10 @@ function log(msg: string): void {
   outputChannel?.appendLine(`[${new Date().toISOString()}] ${msg}`);
 }
 
+/**
+ * Performs a minimal HTTP/1.1 GET directly over node:tls / node:net so it is
+ * immune to VS Code Electron's monkey-patched fetch() and @vscode/proxy-agent stalls.
+ */
 function pingSession(
   payload: JoinCodePayload,
   token?: vscode.CancellationToken
@@ -57,59 +61,119 @@ function pingSession(
   const statusUrl = new URL(
     `${payload.url}/api/status?token=${encodeURIComponent(payload.token)}`
   );
-  const client = statusUrl.protocol === "https:" ? https : http;
+  const isHttps = statusUrl.protocol === "https:";
+  const port = Number(statusUrl.port) || (isHttps ? 443 : 80);
   const t0 = Date.now();
-  log(`Pinging ${statusUrl.origin}/api/status (token redacted)`);
+  log(`Pinging ${statusUrl.origin}/api/status via direct ${isHttps ? "TLS" : "TCP"} (token redacted)`);
 
   return new Promise<{ clockOffsetMs: number }>((resolve, reject) => {
     let settled = false;
+    let rawHeaders = "";
+    let socket: net.Socket | tls.TLSSocket | undefined;
+
     const finish = (fn: () => void) => {
       if (!settled) {
         settled = true;
         clearTimeout(hardTimer);
         cancelDisp?.dispose();
+        socket?.destroy();
         fn();
       }
     };
 
-    const req = client.get(
-      statusUrl,
-      {
-        agent: false, // Bypass VS Code globalAgent/keep-alive pool quirks in Electron.
-        headers: { Accept: "application/json", Connection: "close" },
-      },
-      (res) => {
-        const status = res.statusCode ?? 0;
-        const dateHeader = Array.isArray(res.headers.date)
-          ? res.headers.date[0]
-          : res.headers.date;
-        res.resume(); // Drain response so socket closes immediately.
-        log(`Response HTTP ${status} in ${Date.now() - t0}ms`);
+    const sendRequest = () => {
+      const hostHeader =
+        statusUrl.port && statusUrl.port !== (isHttps ? "443" : "80")
+          ? `${statusUrl.hostname}:${statusUrl.port}`
+          : statusUrl.hostname;
+      const reqText =
+        `GET ${statusUrl.pathname}${statusUrl.search} HTTP/1.1\r\n` +
+        `Host: ${hostHeader}\r\n` +
+        `Accept: application/json\r\n` +
+        `Connection: close\r\n\r\n`;
+      socket?.write(reqText);
+    };
 
-        if (status === 401 || status === 403) {
-          finish(() =>
-            reject(
-              new AuthError(
-                "Authentication rejected by remote GPU server (invalid or revoked token)."
-              )
-            )
-          );
-          return;
-        }
-        if (status < 200 || status >= 300) {
-          finish(() =>
-            reject(new Error(`Remote GPU server returned HTTP ${status}.`))
-          );
-          return;
-        }
-        const clockOffsetMs = computeClockOffsetMs(dateHeader);
-        finish(() => resolve({ clockOffsetMs }));
+    const onConnected = () => {
+      log(`${isHttps ? "TLS handshake" : "TCP connect"} done (+${Date.now() - t0}ms)`);
+      sendRequest();
+    };
+
+    socket = isHttps
+      ? tls.connect(
+          {
+            host: statusUrl.hostname,
+            port,
+            servername: statusUrl.hostname,
+            rejectUnauthorized: true,
+          },
+          onConnected
+        )
+      : net.connect(
+          {
+            host: statusUrl.hostname,
+            port,
+            family: 4,
+          },
+          onConnected
+        );
+
+    socket.on("data", (chunk: Buffer) => {
+      rawHeaders += chunk.toString("latin1");
+      const headerEnd = rawHeaders.indexOf("\r\n\r\n");
+      if (headerEnd === -1) {
+        return;
       }
-    );
+      const head = rawHeaders.slice(0, headerEnd);
+      const lines = head.split("\r\n");
+      const statusMatch = /^HTTP\/1\.[01]\s+(\d{3})/.exec(lines[0] ?? "");
+      const status = statusMatch ? Number(statusMatch[1]) : 0;
+
+      let dateHeader: string | undefined;
+      for (const line of lines.slice(1)) {
+        const idx = line.indexOf(":");
+        if (idx > 0 && line.slice(0, idx).trim().toLowerCase() === "date") {
+          dateHeader = line.slice(idx + 1).trim();
+          break;
+        }
+      }
+
+      log(`Response HTTP ${status} in ${Date.now() - t0}ms`);
+      if (status === 401 || status === 403) {
+        finish(() =>
+          reject(
+            new AuthError(
+              "Authentication rejected by remote GPU server (invalid or revoked token)."
+            )
+          )
+        );
+        return;
+      }
+      if (status < 200 || status >= 300) {
+        finish(() =>
+          reject(new Error(`Remote GPU server returned HTTP ${status}.`))
+        );
+        return;
+      }
+      finish(() => resolve({ clockOffsetMs: computeClockOffsetMs(dateHeader) }));
+    });
+
+    socket.on("error", (err) => {
+      log(`Socket error after ${Date.now() - t0}ms: ${err.message}`);
+      finish(() => reject(err));
+    });
+
+    socket.on("close", () => {
+      if (!settled) {
+        log(`Socket closed before HTTP headers (+${Date.now() - t0}ms)`);
+        finish(() =>
+          reject(new Error("Connection closed before receiving HTTP response."))
+        );
+      }
+    });
 
     const hardTimer = setTimeout(() => {
       log(`Timed out after ${Date.now() - t0}ms waiting for ${statusUrl.origin}/api/status`);
-      req.destroy();
       finish(() =>
         reject(new Error("Timed out reaching remote GPU server (/api/status)."))
       );
@@ -117,13 +181,7 @@ function pingSession(
 
     const cancelDisp = token?.onCancellationRequested(() => {
       log("Connection check cancelled by user");
-      req.destroy();
       finish(() => reject(new Error("Connection check cancelled.")));
-    });
-
-    req.on("error", (err) => {
-      log(`Request error after ${Date.now() - t0}ms: ${err.message}`);
-      finish(() => reject(err));
     });
   });
 }

@@ -3,6 +3,11 @@
 All notable changes to **GPUBuddy** are documented in this file.
 Format follows [Keep a Changelog](https://keepachangelog.com/en/1.1.0/) and [Semantic Versioning](https://semver.org/).
 
+## [0.4.5] - 2026-12-25 (Direct `node:tls` / `node:net` Ping Bypassing VS Code Proxy Agent)
+
+### Fixed
+- `vscode-extension/src/extension.ts`: Replaced `http`/`https.get` in `pingSession()` with a direct HTTP/1.1 GET over `node:tls` (`rejectUnauthorized: true`, SNI) / `node:net`. Fixes VS Code Electron `@vscode/proxy-agent` stalling before socket assignment (`20s` timeout with zero socket events). Verified live against `trycloudflare.com` (`HTTP/1.1 200 OK` + `Date` header).
+
 ## [0.4.4] - 2026-12-25 (VS Code Electron HTTPS Agent Fix & Output Channel)
 
 ### Fixed
