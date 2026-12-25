@@ -1,3 +1,5 @@
+import * as http from "node:http";
+import * as https from "node:https";
 import * as vscode from "vscode";
 import {
   JoinCodePayload,
@@ -20,30 +22,68 @@ const STATE_PREV_SERVER_URI = "gpubuddy.previousJupyterServerUri";
 let statusBarItem: vscode.StatusBarItem | undefined;
 let activeSession: ActiveSession | undefined;
 
-async function pingSession(payload: JoinCodePayload): Promise<void> {
-  const statusUrl = `${payload.url}/api/status?token=${encodeURIComponent(payload.token)}`;
-  const controller = new AbortController();
-  const timeout = setTimeout(() => controller.abort(), 8000);
+function pingSession(
+  payload: JoinCodePayload,
+  token?: vscode.CancellationToken
+): Promise<void> {
+  const statusUrl = new URL(
+    `${payload.url}/api/status?token=${encodeURIComponent(payload.token)}`
+  );
+  const client = statusUrl.protocol === "https:" ? https : http;
 
-  try {
-    const res = await fetch(statusUrl, {
-      method: "GET",
-      signal: controller.signal,
+  return new Promise<void>((resolve, reject) => {
+    let settled = false;
+    const finish = (fn: () => void) => {
+      if (!settled) {
+        settled = true;
+        clearTimeout(hardTimer);
+        cancelDisp?.dispose();
+        fn();
+      }
+    };
+
+    const req = client.get(
+      statusUrl,
+      { headers: { Accept: "application/json", Connection: "close" } },
+      (res) => {
+        const status = res.statusCode ?? 0;
+        res.resume(); // Always drain response so socket closes immediately.
+        if (status === 401 || status === 403) {
+          finish(() =>
+            reject(
+              new Error(
+                "Authentication rejected by remote GPU server (invalid or revoked token)."
+              )
+            )
+          );
+          return;
+        }
+        if (status < 200 || status >= 300) {
+          finish(() =>
+            reject(new Error(`Remote GPU server returned HTTP ${status}.`))
+          );
+          return;
+        }
+        finish(resolve);
+      }
+    );
+
+    const hardTimer = setTimeout(() => {
+      req.destroy();
+      finish(() =>
+        reject(new Error("Timed out reaching remote GPU server (/api/status)."))
+      );
+    }, 8000);
+
+    const cancelDisp = token?.onCancellationRequested(() => {
+      req.destroy();
+      finish(() => reject(new Error("Connection check cancelled.")));
     });
-    if (res.status === 401 || res.status === 403) {
-      throw new Error("Authentication rejected by remote GPU server (invalid or revoked token).");
-    }
-    if (!res.ok) {
-      throw new Error(`Remote GPU server returned HTTP ${res.status}.`);
-    }
-  } catch (err) {
-    if (err instanceof Error && err.name === "AbortError") {
-      throw new Error("Timed out reaching remote GPU server (/api/status).");
-    }
-    throw err;
-  } finally {
-    clearTimeout(timeout);
-  }
+
+    req.on("error", (err) => {
+      finish(() => reject(err));
+    });
+  });
 }
 
 function getWarningThresholdMs(): number {
@@ -176,10 +216,10 @@ async function connectWithCode(context: vscode.ExtensionContext): Promise<void> 
       {
         location: vscode.ProgressLocation.Notification,
         title: `GPUBuddy: Verifying remote GPU (${payload.gpu})...`,
-        cancellable: false,
+        cancellable: true,
       },
-      async () => {
-        await pingSession(payload);
+      async (_progress, cancelToken) => {
+        await pingSession(payload, cancelToken);
       }
     );
   } catch (err) {

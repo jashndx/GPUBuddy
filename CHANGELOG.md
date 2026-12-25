@@ -3,6 +3,14 @@
 All notable changes to **GPUBuddy** are documented in this file.
 Format follows [Keep a Changelog](https://keepachangelog.com/en/1.1.0/) and [Semantic Versioning](https://semver.org/).
 
+## [0.3.2] - 2026-12-25 (VS Code Extension Host `fetch` Hang Fix)
+
+### Fixed
+- `vscode-extension/src/extension.ts`: Replaced `fetch()` + `AbortController` in `pingSession()` with Node built-in `http`/`https` (`Connection: close`, `res.resume()`, hard 8s timeout, and `CancellationToken` support) to eliminate indefinite hangs in VS Code's Electron Extension Host. Made the verification progress notification cancellable.
+
+### Added
+- `vscode-extension/.vscode/launch.json` & `tasks.json` (local dev launch configs for `F5` debugging).
+
 ## [0.3.1] - 2026-12-25 (Live Docker Smoke Test Fix)
 
 ### Fixed
