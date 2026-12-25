@@ -8,9 +8,36 @@ import (
 	"io"
 	"os/exec"
 	"regexp"
+	"strings"
 	"sync"
 	"time"
 )
+
+const maxCapturedLines = 10
+
+type lineRing struct {
+	mu    sync.Mutex
+	lines []string
+}
+
+func (r *lineRing) add(line string) {
+	trimmed := strings.TrimSpace(line)
+	if trimmed == "" {
+		return
+	}
+	r.mu.Lock()
+	defer r.mu.Unlock()
+	if len(r.lines) >= maxCapturedLines {
+		r.lines = r.lines[1:]
+	}
+	r.lines = append(r.lines, trimmed)
+}
+
+func (r *lineRing) dump() string {
+	r.mu.Lock()
+	defer r.mu.Unlock()
+	return strings.Join(r.lines, "\n  ")
+}
 
 // tryCloudflareURLRe matches ephemeral quick-tunnel URLs printed by cloudflared.
 var tryCloudflareURLRe = regexp.MustCompile(`https://[a-z0-9-]+\.trycloudflare\.com`)
@@ -77,10 +104,13 @@ func Start(parentCtx context.Context, localPort int, timeout time.Duration) (*Tu
 	}
 
 	urlCh := make(chan string, 1)
+	recent := &lineRing{}
 	scan := func(r io.Reader) {
 		scanner := bufio.NewScanner(r)
 		for scanner.Scan() {
-			if found, ok := ExtractURL(scanner.Text()); ok {
+			line := scanner.Text()
+			recent.add(line)
+			if found, ok := ExtractURL(line); ok {
 				select {
 				case urlCh <- found:
 				default:
@@ -113,6 +143,9 @@ func Start(parentCtx context.Context, localPort int, timeout time.Duration) (*Tu
 	case <-timer.C:
 		cancel()
 		_ = cmd.Wait()
+		if detail := recent.dump(); detail != "" {
+			return nil, fmt.Errorf("timed out after %s waiting for cloudflared URL. Recent output:\n  %s", timeout, detail)
+		}
 		return nil, fmt.Errorf("timed out after %s waiting for cloudflared URL", timeout)
 	case <-parentCtx.Done():
 		cancel()

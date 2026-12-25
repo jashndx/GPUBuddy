@@ -8,18 +8,18 @@ The repository is built in 3 phases:
 2. **Phase 2 (`daemon/`) — Completed:** Go CLI (`gpud`) managing Docker lifecycle, `cloudflared` tunnel, Join Codes, and token-protected GPU metrics proxy.
 3. **Phase 3 (`vscode-extension/`) — Completed:** TypeScript VS Code extension connecting via Join Code, pinging `/api/status`, registering remote Jupyter settings, and showing a live status bar countdown.
 
-See [ARCHITECTURE_DIAGRAM.mmd](file:///d:/Strawberries/GPUBuddy/ARCHITECTURE_DIAGRAM.mmd) for the live system diagram.
+See [ARCHITECTURE_DIAGRAM.mmd](ARCHITECTURE_DIAGRAM.mmd) for the live system diagram.
 
 ---
 
 ## Phase 1: Isolated GPU Runtime (`runtime/`)
 
 ### Files
-- [Dockerfile](file:///d:/Strawberries/GPUBuddy/runtime/Dockerfile) — Multi-arg runtime image built on `pytorch/pytorch:2.4.1-cuda12.1-cudnn9-runtime`.
-- [entrypoint.sh](file:///d:/Strawberries/GPUBuddy/runtime/entrypoint.sh) — Fail-fast validation, structured JSON logging, signal forwarding, and GNU `timeout` wrapper.
-- [jupyter_server_config.py](file:///d:/Strawberries/GPUBuddy/runtime/jupyter_server_config.py) — Hardened Jupyter Server configuration enforcing token-only auth and non-root execution.
-- [.dockerignore](file:///d:/Strawberries/GPUBuddy/runtime/.dockerignore) — Allowlist context filter (`Dockerfile`, `entrypoint.sh`, `jupyter_server_config.py` only).
-- [smoke_test.sh](file:///d:/Strawberries/GPUBuddy/runtime/smoke_test.sh) — Automated container verification suite.
+- [Dockerfile](runtime/Dockerfile) — Multi-arg runtime image built on `pytorch/pytorch:2.4.1-cuda12.1-cudnn9-runtime`.
+- [entrypoint.sh](runtime/entrypoint.sh) — Fail-fast validation, structured JSON logging, signal forwarding, and GNU `timeout` wrapper.
+- [jupyter_server_config.py](runtime/jupyter_server_config.py) — Hardened Jupyter Server configuration enforcing token-only auth and non-root execution.
+- [.dockerignore](runtime/.dockerignore) — Allowlist context filter (`Dockerfile`, `entrypoint.sh`, `jupyter_server_config.py` only).
+- [smoke_test.sh](runtime/smoke_test.sh) — Automated container verification suite.
 
 ### Environment Variable Contract
 

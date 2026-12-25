@@ -15,7 +15,7 @@ import (
 var ErrNoSession = errors.New("no active GPUBuddy session found")
 
 // State stores metadata for the currently active host session.
-// Note: Token is stored in a mode-0600 user-private file only; never printed in status output.
+// The session token is intentionally NOT persisted to disk.
 type State struct {
 	SessionID     string `json:"sessionId"`
 	ContainerName string `json:"containerName"`

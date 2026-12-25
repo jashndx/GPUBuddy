@@ -116,6 +116,7 @@ func (p Payload) IsExpired(now time.Time) (bool, error) {
 
 // Encode validates and serializes a Payload into a compact URL-safe GPUB-<base64url> string.
 func Encode(p Payload) (string, error) {
+	p.URL = strings.TrimRight(strings.TrimSpace(p.URL), "/")
 	if err := p.Validate(); err != nil {
 		return "", err
 	}
@@ -144,6 +145,7 @@ func Decode(code string) (Payload, error) {
 	if err := json.Unmarshal(raw, &p); err != nil {
 		return Payload{}, fmt.Errorf("%w: invalid JSON", ErrInvalidPayload)
 	}
+	p.URL = strings.TrimRight(strings.TrimSpace(p.URL), "/")
 	if err := p.Validate(); err != nil {
 		return Payload{}, err
 	}

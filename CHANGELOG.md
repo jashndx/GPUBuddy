@@ -3,6 +3,23 @@
 All notable changes to **GPUBuddy** are documented in this file.
 Format follows [Keep a Changelog](https://keepachangelog.com/en/1.1.0/) and [Semantic Versioning](https://semver.org/).
 
+## [0.4.1] - 2026-12-25 (Pre-Release Review Fixes & CI)
+
+### Fixed
+- `daemon/internal/runner/runner.go` & `daemon/internal/docker/docker.go`: Match non-default Linux host UID:GID via `--user` (with writable `HOME=/tmp` and Jupyter env overrides) so mode-`0700` `/workspace` bind mounts stay writable when host UID ≠ `1000`.
+- `daemon/internal/docker/docker.go` & `daemon/internal/runner/runner.go`: Capture recent container logs (`docker.Logs`) on startup failure before container cleanup removes it.
+- `daemon/internal/tunnel/tunnel.go`: Ring-buffer the last 10 lines of `cloudflared` output and include them in timeout errors for actionable debugging.
+- `daemon/internal/proxy/proxy.go`: Sweep expired client IP buckets when `len(rl.buckets) > 128` to keep memory bounded.
+- `daemon/internal/joincode/joincode.go`: Strip trailing slashes from `url` on `Encode` / `Decode` for parity with `vscode-extension/src/joincode.ts`.
+- `daemon/internal/session/session.go`: Fixed stale comment — session token is intentionally not persisted to disk.
+- `ARCHITECTURE_DOCUMENTATION.md`: Replaced hardcoded local `file:///d:/...` links with portable relative repo links.
+- Aligned version strings to `0.4.1` across `daemon/cmd/gpud/main.go`, `vscode-extension/package.json`, and `CHANGELOG.md`.
+
+### Added
+- `daemon/cmd/gpud/main.go`: Optional `--cpus` limit flag forwarded to `docker run`.
+- `.github/workflows/ci.yml`: GitHub Actions CI running Runtime (Python + Bash), Daemon (Go `1.22` `go vet`, `go test -race`, `go build`), and VS Code Extension (`npm ci`, `npm test`).
+- `README.md`: Documented Cloudflare Quick Tunnel limits (200 in-flight requests, no SLA, no SSE) and clarified `/gpubuddy/metrics` API vs. VS Code status bar scope.
+
 ## [0.4.0] - 2026-12-25 (End-to-End Edge-Case Hardening)
 
 ### Added / Hardened

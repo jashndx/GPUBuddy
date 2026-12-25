@@ -10,7 +10,7 @@ import (
 	"github.com/jashndx/GPUBuddy/daemon/internal/ttl"
 )
 
-const version = "0.2.0"
+const version = "0.4.1"
 
 func main() {
 	if len(os.Args) < 2 {
@@ -48,6 +48,7 @@ func cmdShare(args []string) error {
 	gpu := fs.String("gpu", "0", "NVIDIA GPU device index to share")
 	mem := fs.String("mem", "16g", "Container memory limit (e.g., 8g, 16g)")
 	shm := fs.String("shm", "2g", "Container /dev/shm size for PyTorch DataLoader")
+	cpus := fs.String("cpus", "", "Optional CPU limit (e.g., 4 or 2.5)")
 	wipe := fs.Bool("wipe", false, "Delete the host workspace directory on exit (kept by default)")
 	image := fs.String("image", runner.DefaultImage, "Runtime Docker image to launch")
 	noTunnel := fs.Bool("no-tunnel", false, "Skip cloudflared quick tunnel (local loopback testing only)")
@@ -72,6 +73,7 @@ func cmdShare(args []string) error {
 		GPU:      *gpu,
 		Memory:   *mem,
 		ShmSize:  *shm,
+		CPUs:     *cpus,
 		Wipe:     *wipe,
 		Image:    *image,
 		NoTunnel: *noTunnel,

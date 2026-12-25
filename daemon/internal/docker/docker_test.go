@@ -53,3 +53,28 @@ func TestBuildRunArgsSecurityFlags(t *testing.T) {
 		}
 	}
 }
+
+func TestBuildRunArgsCustomUserAndCPUs(t *testing.T) {
+	args, err := BuildRunArgs(RunConfig{
+		SessionID:     "abc123def456",
+		ContainerName: "gpubuddy-abc123def456",
+		Image:         "gpubuddy-runtime:dev",
+		GPU:           "0",
+		Memory:        "8g",
+		ShmSize:       "2g",
+		CPUs:          "4",
+		User:          "1001:1001",
+		HostPort:      18888,
+		WorkspaceDir:  "/tmp/gpubuddy-abc123def456",
+		Token:         "0123456789abcdef0123456789abcdef0123456789abcdef0123456789abcdef",
+		TTLSeconds:    600,
+	})
+	if err != nil {
+		t.Fatalf("BuildRunArgs failed: %v", err)
+	}
+	for _, want := range []string{"--cpus=4", "--user", "1001:1001", "HOME=/tmp"} {
+		if !slices.Contains(args, want) {
+			t.Errorf("missing expected arg %q in %v", want, args)
+		}
+	}
+}

@@ -1,0 +1,63 @@
+name: CI
+
+on:
+  push:
+    branches: ["main", "feat/**"]
+  pull_request:
+    branches: ["main"]
+
+jobs:
+  runtime:
+    name: Runtime (Python + Bash)
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-python@v5
+        with:
+          python-version: "3.11"
+      - name: Bash syntax check
+        run: |
+          bash -n runtime/entrypoint.sh
+          bash -n runtime/smoke_test.sh
+          bash -n runtime/tests/test_entrypoint.sh
+      - name: Python security & config unit tests
+        run: python -m unittest discover -s runtime/tests -p "test_*.py" -v
+      - name: Offline entrypoint unit tests
+        run: bash runtime/tests/test_entrypoint.sh
+
+  daemon:
+    name: Daemon (Go 1.22)
+    runs-on: ubuntu-latest
+    defaults:
+      run:
+        working-directory: daemon
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-go@v5
+        with:
+          go-version: "1.22"
+          cache-dependency-path: daemon/go.mod
+      - name: Vet
+        run: go vet ./...
+      - name: Test with race detector
+        run: go test -v -race ./...
+      - name: Build gpud binary
+        run: go build -o gpud ./cmd/gpud
+
+  vscode-extension:
+    name: VS Code Extension (Node 20)
+    runs-on: ubuntu-latest
+    defaults:
+      run:
+        working-directory: vscode-extension
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with:
+          node-version: "20"
+          cache: npm
+          cache-dependency-path: vscode-extension/package-lock.json
+      - name: Install dependencies
+        run: npm ci
+      - name: Compile & run unit tests
+        run: npm test

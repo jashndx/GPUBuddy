@@ -91,8 +91,9 @@ Press `F5` in VS Code inside `vscode-extension/` (or package with `vsce`), then:
 - **Strong auth everywhere:** `gpud` generates a 256-bit cryptographically random token (`crypto/rand`). Both `entrypoint.sh` and `jupyter_server_config.py` refuse to start without a valid `>= 32`-char token and never log or bake it into image layers. `gpud` passes `JUPYTER_TOKEN` via `cmd.Env` so it never appears in `docker run` argv/`ps`.
 - **Least-privilege containers:** Runs permanently as non-root `UID 1000` (`gpubuddy`), `allow_root = False`, `--cap-drop=ALL`, `--security-opt=no-new-privileges`, no `--network=host`, and no Docker socket mount.
 - **Crash-safe TTL:** Even if the host daemon crashes, GNU `timeout --signal=TERM --kill-after=15` inside the container terminates `jupyter-server` when `AUTO_TTL_SECONDS` expires.
-- **Protected GPU metrics:** `/gpubuddy/metrics` uses constant-time token comparison (`crypto/subtle.ConstantTimeCompare`).
-- **Workspace safety:** Host temp workspace (`<tmp>/gpubuddy-<session-id>`) is preserved by default unless `--wipe` is explicitly passed.
+- **Protected GPU metrics:** `/gpubuddy/metrics` uses constant-time token comparison (`crypto/subtle.ConstantTimeCompare`) and per-client rate limiting (`20 req / 10s`). Currently exposed for host/API monitoring; the VS Code status bar shows GPU name and countdown.
+- **Cloudflare Quick Tunnel caveats:** Free `trycloudflare.com` quick tunnels have no uptime SLA, cap concurrent traffic at 200 in-flight requests (returning HTTP `429` above that), and do not support SSE (WebSockets work normally for Jupyter kernels).
+- **Workspace safety:** Host temp workspace (`<tmp>/gpubuddy-<session-id>`) is preserved by default unless `--wipe` is explicitly passed. On Linux hosts where UID ≠ `1000`, `gpud` automatically matches `--user` to the host UID:GID so `/workspace` stays writable without relaxing permissions.
 - **No secrets at rest:** `~/.gpubuddy/session.json` is written atomically with mode `0600` and does **not** store the session token.
 
 ---

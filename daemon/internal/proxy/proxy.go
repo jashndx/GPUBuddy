@@ -37,6 +37,16 @@ func (rl *rateLimiter) allow(key string, now time.Time) bool {
 	rl.mu.Lock()
 	defer rl.mu.Unlock()
 	cutoff := now.Add(-metricsRateLimitWindow)
+
+	// Periodically prune expired client keys to keep memory bounded on long sessions.
+	if len(rl.buckets) > 128 {
+		for k, timestamps := range rl.buckets {
+			if len(timestamps) == 0 || !timestamps[len(timestamps)-1].After(cutoff) {
+				delete(rl.buckets, k)
+			}
+		}
+	}
+
 	prev := rl.buckets[key]
 	kept := prev[:0]
 	for _, ts := range prev {

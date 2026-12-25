@@ -2,7 +2,7 @@
   "name": "gpubuddy-vscode",
   "displayName": "GPUBuddy",
   "description": "Connect straight from VS Code to an isolated, TTL-bounded remote GPU session using a GPUBuddy Join Code.",
-  "version": "0.3.0",
+  "version": "0.4.1",
   "publisher": "gpubuddy",
   "license": "MIT",
   "repository": {

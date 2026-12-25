@@ -22,7 +22,9 @@ type RunConfig struct {
 	GPU           string
 	Memory        string
 	ShmSize       string
+	CPUs          string
 	PidsLimit     int
+	User          string
 	HostPort      int
 	WorkspaceDir  string
 	Token         string
@@ -77,7 +79,7 @@ func BuildRunArgs(cfg RunConfig) ([]string, error) {
 		return nil, fmt.Errorf("TTLSeconds must be positive")
 	}
 
-	return []string{
+	args := []string{
 		"run", "-d", "--rm",
 		"--name", cfg.ContainerName,
 		"--label", "gpubuddy.session=" + cfg.SessionID,
@@ -89,14 +91,49 @@ func BuildRunArgs(cfg RunConfig) ([]string, error) {
 		"--security-opt=no-new-privileges",
 		"-p", fmt.Sprintf("127.0.0.1:%d:8888", cfg.HostPort),
 		"-v", cfg.WorkspaceDir + ":/workspace",
+	}
+
+	if strings.TrimSpace(cfg.CPUs) != "" {
+		args = append(args, "--cpus="+strings.TrimSpace(cfg.CPUs))
+	}
+
+	// On multi-user Linux hosts where UID != 1000, match the host UID:GID so the
+	// mode-0700 workspace bind mount stays writable while keeping strict owner-only perms.
+	if strings.TrimSpace(cfg.User) != "" {
+		args = append(args,
+			"--user", strings.TrimSpace(cfg.User),
+			"-e", "HOME=/tmp",
+			"-e", "JUPYTER_CONFIG_DIR=/tmp/.jupyter",
+			"-e", "JUPYTER_DATA_DIR=/tmp/.local/share/jupyter",
+			"-e", "JUPYTER_RUNTIME_DIR=/tmp/.local/share/jupyter/runtime",
+		)
+	}
+
+	args = append(args,
 		// Pass JUPYTER_TOKEN by name only; StartContainer supplies the value via cmd.Env
 		// so the secret is never visible in process argv / `ps`.
 		"-e", "JUPYTER_TOKEN",
 		"-e", fmt.Sprintf("AUTO_TTL_SECONDS=%d", cfg.TTLSeconds),
-		"-e", "SESSION_ID=" + cfg.SessionID,
+		"-e", "SESSION_ID="+cfg.SessionID,
 		"-e", "JUPYTER_PORT=8888",
 		cfg.Image,
-	}, nil
+	)
+	return args, nil
+}
+
+// Logs returns the last tailLines of combined container stdout/stderr for failure diagnostics.
+func Logs(ctx context.Context, containerName string, tailLines int) string {
+	if tailLines <= 0 {
+		tailLines = 50
+	}
+	lCtx, cancel := context.WithTimeout(ctx, 5*time.Second)
+	defer cancel()
+	cmd := exec.CommandContext(lCtx, "docker", "logs", "--tail", fmt.Sprintf("%d", tailLines), containerName)
+	out, err := cmd.CombinedOutput()
+	if err != nil {
+		return ""
+	}
+	return strings.TrimSpace(string(out))
 }
 
 // StartContainer runs `docker run -d ...` and returns the trimmed container ID.

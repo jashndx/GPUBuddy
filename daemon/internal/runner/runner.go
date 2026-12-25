@@ -36,6 +36,7 @@ type ShareOptions struct {
 	GPU      string
 	Memory   string
 	ShmSize  string
+	CPUs     string
 	Wipe     bool
 	Image    string
 	NoTunnel bool
@@ -145,6 +146,13 @@ func Share(opts ShareOptions) error {
 	fmt.Printf("Starting isolated container %s (GPU %s: %s, mem=%s, shm=%s)...\n",
 		containerName, opts.GPU, gpuName, opts.Memory, opts.ShmSize)
 
+	// Match non-default Linux host UID:GID so the mode-0700 workspace bind mount stays writable.
+	// On Windows, os.Getuid() returns -1 so container keeps its built-in UID 1000.
+	containerUser := ""
+	if uid, gid := os.Getuid(), os.Getgid(); uid > 0 && uid != 1000 && gid >= 0 {
+		containerUser = fmt.Sprintf("%d:%d", uid, gid)
+	}
+
 	containerID, err := docker.StartContainer(ctx, docker.RunConfig{
 		SessionID:     sessionID,
 		ContainerName: containerName,
@@ -152,6 +160,8 @@ func Share(opts ShareOptions) error {
 		GPU:           opts.GPU,
 		Memory:        opts.Memory,
 		ShmSize:       opts.ShmSize,
+		CPUs:          opts.CPUs,
+		User:          containerUser,
 		HostPort:      hostPort,
 		WorkspaceDir:  workspaceDir,
 		Token:         token,
@@ -163,6 +173,9 @@ func Share(opts ShareOptions) error {
 	containerUp = true
 
 	if err := waitForJupyter(ctx, hostPort, token, 45*time.Second); err != nil {
+		if logs := docker.Logs(context.Background(), containerName, 50); logs != "" {
+			return fmt.Errorf("container started (%s) but Jupyter did not become ready: %w\nRecent container logs:\n%s", containerName, err, logs)
+		}
 		return fmt.Errorf("container started (%s) but Jupyter did not become ready: %w", containerName, err)
 	}
 
