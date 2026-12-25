@@ -1,0 +1,20 @@
+flowchart LR
+    subgraph Host["Host Machine (Phase 2: gpud - planned)"]
+        WS_HOST["/tmp/gpubuddy-&lt;session-id&gt;"]
+        LOCAL_PORT["127.0.0.1:&lt;random-port&gt;"]
+    end
+
+    subgraph Runtime["Phase 1: Isolated GPU Runtime (runtime/)"]
+        TINI["PID 1: tini -- entrypoint.sh"]
+        GUARDS["Fail-Fast Guards\n(non-root, JUPYTER_TOKEN &gt;= 32,\nAUTO_TTL_SECONDS, port, /workspace)"]
+        TIMEOUT["GNU timeout\n--signal=TERM --kill-after=15"]
+        JUPYTER["jupyter-server\n0.0.0.0:8888 (UID 1000)\nallow_root=False\nallow_unauthenticated_access=False"]
+        CFG["/etc/gpubuddy/jupyter_server_config.py\n(mode 0444)"]
+        WS_CONT["/workspace (bind mount)"]
+    end
+
+    WS_HOST -- "rw mount" --> WS_CONT
+    LOCAL_PORT -- "published port" --> JUPYTER
+    TINI --> GUARDS --> TIMEOUT --> JUPYTER
+    CFG -. "defense-in-depth" .-> JUPYTER
+    JUPYTER --> WS_CONT
