@@ -3,6 +3,11 @@
 All notable changes to **GPUBuddy** are documented in this file.
 Format follows [Keep a Changelog](https://keepachangelog.com/en/1.1.0/) and [Semantic Versioning](https://semver.org/).
 
+## [0.3.3] - 2026-12-25 (Graceful Handling of Unregistered Jupyter Settings)
+
+### Fixed
+- `vscode-extension/src/extension.ts`: Gracefully handle missing/unregistered `jupyter.jupyterServerType` and `jupyter.jupyterServerURI` settings (when `ms-toolsai.jupyter` is absent or uses newer schema) without crashing; always copy the remote server URI to clipboard and display the live status bar countdown.
+
 ## [0.3.2] - 2026-12-25 (VS Code Extension Host `fetch` Hang Fix)
 
 ### Fixed

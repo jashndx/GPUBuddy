@@ -133,42 +133,57 @@ function updateStatusBar(): void {
 async function registerJupyterSettings(
   context: vscode.ExtensionContext,
   serverUri: string
-): Promise<void> {
-  const jupyterCfg = vscode.workspace.getConfiguration("jupyter");
-  const prevType = jupyterCfg.get<string>("jupyterServerType");
-  const prevUri = jupyterCfg.get<string>("jupyterServerURI");
+): Promise<boolean> {
+  try {
+    const jupyterCfg = vscode.workspace.getConfiguration("jupyter");
+    const prevType = jupyterCfg.get<string>("jupyterServerType");
+    const prevUri = jupyterCfg.get<string>("jupyterServerURI");
 
-  if (context.workspaceState.get(STATE_PREV_SERVER_TYPE) === undefined) {
-    await context.workspaceState.update(STATE_PREV_SERVER_TYPE, prevType ?? null);
+    if (context.workspaceState.get(STATE_PREV_SERVER_TYPE) === undefined) {
+      await context.workspaceState.update(STATE_PREV_SERVER_TYPE, prevType ?? null);
+    }
+    if (context.workspaceState.get(STATE_PREV_SERVER_URI) === undefined) {
+      await context.workspaceState.update(STATE_PREV_SERVER_URI, prevUri ?? null);
+    }
+
+    const target =
+      vscode.workspace.workspaceFolders && vscode.workspace.workspaceFolders.length > 0
+        ? vscode.ConfigurationTarget.Workspace
+        : vscode.ConfigurationTarget.Global;
+
+    await jupyterCfg.update("jupyterServerType", "remote", target);
+    await jupyterCfg.update("jupyterServerURI", serverUri, target);
+    return true;
+  } catch {
+    // Newer VS Code Jupyter extension versions or hosts without ms-toolsai.jupyter
+    // do not register jupyter.jupyterServerType / jupyter.jupyterServerURI.
+    return false;
   }
-  if (context.workspaceState.get(STATE_PREV_SERVER_URI) === undefined) {
-    await context.workspaceState.update(STATE_PREV_SERVER_URI, prevUri ?? null);
-  }
-
-  const target =
-    vscode.workspace.workspaceFolders && vscode.workspace.workspaceFolders.length > 0
-      ? vscode.ConfigurationTarget.Workspace
-      : vscode.ConfigurationTarget.Global;
-
-  await jupyterCfg.update("jupyterServerType", "remote", target);
-  await jupyterCfg.update("jupyterServerURI", serverUri, target);
 }
 
 async function restoreJupyterSettings(context: vscode.ExtensionContext): Promise<void> {
-  const jupyterCfg = vscode.workspace.getConfiguration("jupyter");
-  const prevType = context.workspaceState.get<string | null>(STATE_PREV_SERVER_TYPE);
-  const prevUri = context.workspaceState.get<string | null>(STATE_PREV_SERVER_URI);
+  try {
+    const jupyterCfg = vscode.workspace.getConfiguration("jupyter");
+    const prevType = context.workspaceState.get<string | null>(STATE_PREV_SERVER_TYPE);
+    const prevUri = context.workspaceState.get<string | null>(STATE_PREV_SERVER_URI);
 
-  const target =
-    vscode.workspace.workspaceFolders && vscode.workspace.workspaceFolders.length > 0
-      ? vscode.ConfigurationTarget.Workspace
-      : vscode.ConfigurationTarget.Global;
+    const target =
+      vscode.workspace.workspaceFolders && vscode.workspace.workspaceFolders.length > 0
+        ? vscode.ConfigurationTarget.Workspace
+        : vscode.ConfigurationTarget.Global;
 
-  await jupyterCfg.update("jupyterServerType", prevType ?? undefined, target);
-  await jupyterCfg.update("jupyterServerURI", prevUri ?? undefined, target);
-
-  await context.workspaceState.update(STATE_PREV_SERVER_TYPE, undefined);
-  await context.workspaceState.update(STATE_PREV_SERVER_URI, undefined);
+    if (prevType !== undefined) {
+      await jupyterCfg.update("jupyterServerType", prevType ?? undefined, target);
+    }
+    if (prevUri !== undefined) {
+      await jupyterCfg.update("jupyterServerURI", prevUri ?? undefined, target);
+    }
+  } catch {
+    // Ignore when Jupyter legacy settings are not registered.
+  } finally {
+    await context.workspaceState.update(STATE_PREV_SERVER_TYPE, undefined);
+    await context.workspaceState.update(STATE_PREV_SERVER_URI, undefined);
+  }
 }
 
 let extensionContextRef: vscode.ExtensionContext | undefined;
@@ -233,7 +248,7 @@ async function connectWithCode(context: vscode.ExtensionContext): Promise<void> 
   }
 
   const serverUri = buildJupyterServerUri(payload);
-  await registerJupyterSettings(context, serverUri);
+  const registered = await registerJupyterSettings(context, serverUri);
   await vscode.env.clipboard.writeText(serverUri);
 
   const timer = setInterval(updateStatusBar, 1000);
@@ -245,8 +260,12 @@ async function connectWithCode(context: vscode.ExtensionContext): Promise<void> 
   };
   updateStatusBar();
 
+  const detail = registered
+    ? "Server URI configured and copied to clipboard for the Jupyter kernel picker."
+    : "Server URI copied to clipboard (install ms-toolsai.jupyter and paste into Existing Jupyter Server).";
+
   const choice = await vscode.window.showInformationMessage(
-    `Connected to GPUBuddy GPU: ${payload.gpu}. Server URI configured and copied to clipboard for Jupyter kernel picker.`,
+    `Connected to GPUBuddy GPU: ${payload.gpu}. ${detail}`,
     "Select Kernel"
   );
   if (choice === "Select Kernel") {
