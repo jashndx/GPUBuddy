@@ -10,7 +10,7 @@ GPUBuddy is split into three focused components:
 - **`daemon/`** — Zero-dependency Go host CLI (`gpud`) that verifies Docker/GPU, launches the sandboxed container, proxies `/gpubuddy/metrics` alongside Jupyter HTTP/WebSockets, spawns a `cloudflared` quick tunnel, prints a `GPUB-...` Join Code with a live countdown, and guarantees cleanup on TTL expiry / `Ctrl+C` / `SIGTERM` / `gpud kill`.
 - **`vscode-extension/`** — TypeScript VS Code extension providing **GPUBuddy: Connect with Code**, **GPUBuddy: Disconnect**, live status bar countdown (`⚡ RTX 4060 • 01:58 left`) with 5-minute warning, and automatic remote Jupyter server registration.
 
-See [ARCHITECTURE_DIAGRAM.mmd](ARCHITECTURE_DIAGRAM.mmd) and [ARCHITECTURE_DOCUMENTATION.md](ARCHITECTURE_DOCUMENTATION.md) for the full diagram and contract.
+See [GUIDE.md](GUIDE.md) for the step-by-step user guide, or [ARCHITECTURE_DIAGRAM.mmd](ARCHITECTURE_DIAGRAM.mmd) and [ARCHITECTURE_DOCUMENTATION.md](ARCHITECTURE_DOCUMENTATION.md) for the full diagram and contract.
 
 ---
 
