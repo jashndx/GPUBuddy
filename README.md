@@ -98,5 +98,20 @@ Press `F5` in VS Code inside `vscode-extension/` (or package with `vsce`), then:
 
 ---
 
+## Verified Status (`v0.5.0-alpha`)
+
+| Area | Status | Notes |
+|---|---|---|
+| **Phase 1: Runtime unit & security tests** | **Passed** | `13/13` Python tests, `18/18` `entrypoint.sh` tests (incl. 64-bit overflow & non-root guards) |
+| **Phase 1: Live Docker smoke & stress tests** | **Passed (CPU)** | `12/12` smoke tests + `7/7` stress tests (`CapEff=0`, `NoNewPrivs=1`, 200-req flood, 128 MB `/dev/shm`, OOM exit `137`, TTL exit `124`, live `!pip install` → immediate `import`) |
+| **Phase 2: `gpud` Go daemon** | **Passed** | `go vet ./...`, `8/8` test packages, `gpud.exe` built (`Go 1.27.5`), live `cloudflared` HTTPS quick tunnel + auto-TTL removal verified |
+| **Phase 3: VS Code extension** | **Passed** | `tsc --strict` (`0` errors), `9/9` unit tests, `SecretStorage` persistence across restart, direct `node:tls` ping, **loopback TCP→TLS bridge** verified live with `ms-toolsai.jupyter` |
+| **Full End-to-End (CPU + `cloudflared` + VS Code)** | **Passed** | Executed notebooks live over real `https://*.trycloudflare.com` TLS tunnel |
+| **Real NVIDIA CUDA (`--gpu` + `nvidia-smi` VRAM release)** | **Pending GPU hardware** | Ready to run via `bash runtime/smoke_test.sh gpubuddy-runtime:dev --gpu` & `./gpud share --ttl 10m --gpu 0` |
+
+> **Tip:** To test the full CPU + `cloudflared` + VS Code flow without a GPU, pass `--no-gpu` to `gpud share`.
+
+---
+
 ## License
 MIT — see [LICENSE](LICENSE).

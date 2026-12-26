@@ -3,6 +3,13 @@
 All notable changes to **GPUBuddy** are documented in this file.
 Format follows [Keep a Changelog](https://keepachangelog.com/en/1.1.0/) and [Semantic Versioning](https://semver.org/).
 
+## [0.5.0-alpha] - 2026-12-26 (Initial Verified Release on `main`)
+
+### Summary
+- Merged Phases 1–3 (`runtime/`, `daemon/`, `vscode-extension/`), CI (`.github/workflows/ci.yml`), live stress/smoke tests, and all real-world fixes discovered during end-to-end testing (non-root `JUPYTER_CONFIG_DIR`, `USER_SITE`/`PATH` `!pip install` UX, `--no-gpu` testing flag, `cloudflared` warmup, direct `node:tls` ping, and loopback TCP→TLS bridge bypassing VS Code `@vscode/proxy-agent` / `node-fetch` stalls).
+- Aligned versions to `0.5.0` across `daemon/cmd/gpud/main.go` and `vscode-extension/package.json`.
+- Added an honest **Verified Status** matrix to `README.md` (CPU + `cloudflared` + VS Code E2E verified live; real NVIDIA `--gpu` + `nvidia-smi` VRAM release ready and pending GPU hardware).
+
 ## [0.4.6] - 2026-12-25 (Loopback TCP→TLS Bridge for VS Code Jupyter Extension)
 
 ### Added
