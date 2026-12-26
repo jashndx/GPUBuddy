@@ -1,3 +1,7 @@
+<p align="center">
+  <img src="assets/logo.png" alt="GPUBuddy logo" width="88" />
+</p>
+
 # GPUBuddy
 
 Lend an isolated Docker GPU session with a TTL and a Join Code, so someone else can attach to it directly from VS Code.
