@@ -182,3 +182,11 @@ func IsRunning(ctx context.Context, containerName string) bool {
 	}
 	return strings.TrimSpace(string(out)) == "true"
 }
+
+// ImageExists reports whether the given Docker image tag exists locally.
+func ImageExists(ctx context.Context, image string) bool {
+	chkCtx, cancel := context.WithTimeout(ctx, 5*time.Second)
+	defer cancel()
+	cmd := exec.CommandContext(chkCtx, "docker", "image", "inspect", image)
+	return cmd.Run() == nil
+}

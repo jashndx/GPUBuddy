@@ -8,18 +8,25 @@ import (
 
 	"github.com/jashndx/GPUBuddy/daemon/internal/runner"
 	"github.com/jashndx/GPUBuddy/daemon/internal/ttl"
+	"github.com/jashndx/GPUBuddy/daemon/internal/ui"
 )
 
-const version = "0.5.0"
+const version = "0.6.0"
 
 func main() {
+	// Launching gpud with no arguments (e.g., double-clicking gpud.exe) opens the Host GUI.
 	if len(os.Args) < 2 {
-		printUsage()
-		os.Exit(2)
+		if err := ui.Run(true); err != nil {
+			fmt.Fprintf(os.Stderr, "Error: %v\n", err)
+			os.Exit(1)
+		}
+		return
 	}
 
 	var err error
 	switch os.Args[1] {
+	case "ui", "gui":
+		err = cmdUI(os.Args[2:])
 	case "share":
 		err = cmdShare(os.Args[2:])
 	case "status":
@@ -82,16 +89,28 @@ func cmdShare(args []string) error {
 	})
 }
 
+func cmdUI(args []string) error {
+	fs := flag.NewFlagSet("ui", flag.ContinueOnError)
+	noOpen := fs.Bool("no-open", false, "Do not automatically open the default browser")
+	if err := fs.Parse(args); err != nil {
+		return err
+	}
+	return ui.Run(!*noOpen)
+}
+
 func printUsage() {
 	fmt.Println(`gpud - GPUBuddy Host Daemon
 
 Usage:
+  gpud                  Open the local Host GUI (same as 'gpud ui')
+  gpud ui [--no-open]   Open the clean local Host GUI in your browser
   gpud share [flags]    Launch an isolated GPU session and print its Join Code
   gpud status           Show the active session status and remaining TTL
   gpud kill             Terminate the active session, tunnel, and GPU container
   gpud version          Print version information
 
 Examples:
+  gpud ui
   gpud share --ttl 2h --gpu 0 --mem 16g --shm 2g
   gpud share --ttl 45m --gpu 0 --wipe`)
 }

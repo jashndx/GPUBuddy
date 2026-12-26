@@ -49,13 +49,16 @@ bash runtime/smoke_test.sh gpubuddy-runtime:dev
 bash runtime/smoke_test.sh gpubuddy-runtime:dev --gpu
 ```
 
-### 2. Build and Run the Host Daemon (`daemon/`)
+### 2. Build and Run the Host Daemon / GUI (`daemon/`)
 ```bash
 cd daemon
 go build -o gpud ./cmd/gpud
 go test -v -race ./...
 
-# Share GPU 0 for 2 hours with 16 GB RAM and 2 GB /dev/shm (workspace preserved on exit)
+# Easiest: launch the clean local Host GUI (or just double-click gpud.exe on Windows!)
+./gpud ui
+
+# Or use the CLI directly:
 ./gpud share --ttl 2h --gpu 0 --mem 16g --shm 2g
 
 # Add --wipe to delete the temporary workspace on exit

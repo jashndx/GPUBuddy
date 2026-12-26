@@ -20,6 +20,8 @@ __pycache__/
 # Go (Phase 2)
 daemon/gpud
 daemon/gpud.exe
+daemon/gpud.new.exe
+dist/
 *.test
 
 # Node / VS Code extension (Phase 3)

@@ -1,0 +1,621 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+  <meta charset="utf-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1" />
+  <title>GPUBuddy — Host Dashboard</title>
+  <style>
+    :root {
+      --bg: #0c0d10;
+      --card: #14161b;
+      --card-2: #1a1d24;
+      --border: #262a34;
+      --text: #f3f4f6;
+      --muted: #9ca3af;
+      --accent: #38bdf8;
+      --accent-hover: #0ea5e9;
+      --ok: #22c55e;
+      --warn: #f59e0b;
+      --danger: #ef4444;
+      --danger-hover: #dc2626;
+      --mono: ui-monospace, SFMono-Regular, Menlo, Monaco, Consolas, monospace;
+      --sans: -apple-system, BlinkMacSystemFont, "Segoe UI", Roboto, Inter, sans-serif;
+    }
+
+    * { box-sizing: border-box; }
+    body {
+      margin: 0;
+      min-height: 100vh;
+      background: radial-gradient(circle at 20% 0%, #162032 0%, var(--bg) 52%);
+      color: var(--text);
+      font-family: var(--sans);
+      display: flex;
+      justify-content: center;
+      padding: 32px 16px;
+    }
+
+    .wrap {
+      width: 100%;
+      max-width: 680px;
+    }
+
+    .header {
+      display: flex;
+      align-items: center;
+      justify-content: space-between;
+      margin-bottom: 20px;
+    }
+
+    .brand {
+      display: flex;
+      align-items: center;
+      gap: 12px;
+    }
+
+    .logo {
+      width: 38px;
+      height: 38px;
+      border-radius: 10px;
+      background: linear-gradient(135deg, #0ea5e9, #6366f1);
+      display: grid;
+      place-items: center;
+      font-size: 20px;
+      box-shadow: 0 6px 20px rgba(14, 165, 233, 0.25);
+    }
+
+    .brand h1 {
+      margin: 0;
+      font-size: 20px;
+      font-weight: 650;
+      letter-spacing: -0.02em;
+    }
+
+    .brand span {
+      display: block;
+      font-size: 12px;
+      color: var(--muted);
+    }
+
+    .pill {
+      display: inline-flex;
+      align-items: center;
+      gap: 7px;
+      padding: 6px 12px;
+      border-radius: 999px;
+      font-size: 12px;
+      font-weight: 600;
+      border: 1px solid var(--border);
+      background: var(--card);
+      color: var(--muted);
+    }
+
+    .pill .dot {
+      width: 8px;
+      height: 8px;
+      border-radius: 50%;
+      background: var(--muted);
+    }
+
+    .pill.live { color: #86efac; border-color: rgba(34, 197, 94, 0.35); background: rgba(34, 197, 94, 0.08); }
+    .pill.live .dot { background: var(--ok); box-shadow: 0 0 8px var(--ok); }
+    .pill.starting { color: #fde68a; border-color: rgba(245, 158, 11, 0.35); background: rgba(245, 158, 11, 0.08); }
+    .pill.starting .dot { background: var(--warn); }
+
+    .card {
+      background: var(--card);
+      border: 1px solid var(--border);
+      border-radius: 14px;
+      padding: 20px;
+      margin-bottom: 14px;
+      box-shadow: 0 12px 32px rgba(0, 0, 0, 0.3);
+    }
+
+    .checks {
+      display: grid;
+      grid-template-columns: repeat(4, 1fr);
+      gap: 10px;
+    }
+
+    @media (max-width: 600px) {
+      .checks { grid-template-columns: repeat(2, 1fr); }
+    }
+
+    .check {
+      background: var(--card-2);
+      border: 1px solid var(--border);
+      border-radius: 10px;
+      padding: 10px 12px;
+      display: flex;
+      align-items: center;
+      justify-content: space-between;
+      font-size: 12.5px;
+    }
+
+    .check .badge {
+      font-size: 11px;
+      font-weight: 600;
+      padding: 2px 7px;
+      border-radius: 999px;
+    }
+
+    .badge.ok { color: #86efac; background: rgba(34, 197, 94, 0.14); }
+    .badge.no { color: #fca5a5; background: rgba(239, 68, 68, 0.14); }
+    .badge.na { color: var(--muted); background: rgba(156, 163, 175, 0.12); }
+
+    .grid {
+      display: grid;
+      grid-template-columns: repeat(2, 1fr);
+      gap: 12px;
+    }
+
+    @media (max-width: 560px) {
+      .grid { grid-template-columns: 1fr; }
+    }
+
+    label {
+      display: block;
+      font-size: 12px;
+      color: var(--muted);
+      margin-bottom: 6px;
+      font-weight: 500;
+    }
+
+    input[type="text"], select {
+      width: 100%;
+      padding: 10px 12px;
+      border-radius: 9px;
+      border: 1px solid var(--border);
+      background: var(--card-2);
+      color: var(--text);
+      font-size: 14px;
+      outline: none;
+    }
+
+    input[type="text"]:focus, select:focus {
+      border-color: var(--accent);
+    }
+
+    .toggles {
+      display: flex;
+      flex-wrap: wrap;
+      gap: 18px;
+      margin-top: 14px;
+    }
+
+    .toggle {
+      display: inline-flex;
+      align-items: center;
+      gap: 8px;
+      font-size: 13px;
+      color: var(--text);
+      cursor: pointer;
+      margin: 0;
+    }
+
+    .toggle input {
+      accent-color: var(--accent);
+      width: 15px;
+      height: 15px;
+    }
+
+    .btn {
+      width: 100%;
+      padding: 12px 16px;
+      border-radius: 10px;
+      border: none;
+      font-size: 14px;
+      font-weight: 600;
+      cursor: pointer;
+      transition: background 0.15s ease, transform 0.05s ease;
+    }
+
+    .btn:active { transform: translateY(1px); }
+    .btn:disabled { opacity: 0.55; cursor: not-allowed; }
+    .btn-primary { background: var(--accent); color: #05111a; margin-top: 16px; }
+    .btn-primary:hover:not(:disabled) { background: var(--accent-hover); }
+    .btn-danger { background: var(--danger); color: #fff; margin-top: 14px; }
+    .btn-danger:hover:not(:disabled) { background: var(--danger-hover); }
+
+    .btn-small {
+      width: auto;
+      padding: 7px 14px;
+      font-size: 12.5px;
+      background: var(--card-2);
+      color: var(--text);
+      border: 1px solid var(--border);
+      border-radius: 8px;
+    }
+
+    .btn-small:hover { border-color: var(--accent); color: var(--accent); }
+
+    .error-banner {
+      display: none;
+      background: rgba(239, 68, 68, 0.12);
+      border: 1px solid rgba(239, 68, 68, 0.35);
+      color: #fecaca;
+      border-radius: 10px;
+      padding: 10px 12px;
+      font-size: 13px;
+      margin-bottom: 14px;
+      white-space: pre-wrap;
+    }
+
+    .code-box {
+      background: #0b0d12;
+      border: 1px solid var(--border);
+      border-radius: 10px;
+      padding: 12px;
+      display: flex;
+      align-items: center;
+      gap: 10px;
+      margin-top: 8px;
+    }
+
+    .code-text {
+      flex: 1;
+      font-family: var(--mono);
+      font-size: 12px;
+      color: #7dd3fc;
+      overflow: hidden;
+      text-overflow: ellipsis;
+      white-space: nowrap;
+    }
+
+    .metrics {
+      display: grid;
+      grid-template-columns: repeat(2, 1fr);
+      gap: 12px;
+      margin-top: 16px;
+    }
+
+    .stat {
+      background: var(--card-2);
+      border: 1px solid var(--border);
+      border-radius: 10px;
+      padding: 12px;
+    }
+
+    .stat-label { font-size: 11.5px; color: var(--muted); }
+    .stat-val { font-size: 20px; font-weight: 650; margin-top: 4px; font-variant-numeric: tabular-nums; }
+    .bar { height: 6px; border-radius: 999px; background: #262a34; margin-top: 8px; overflow: hidden; }
+    .bar > div { height: 100%; background: linear-gradient(90deg, #0ea5e9, #6366f1); transition: width 0.3s ease; }
+
+    .meta {
+      margin-top: 12px;
+      font-size: 12px;
+      color: var(--muted);
+      line-height: 1.7;
+      word-break: break-all;
+    }
+
+    .meta code {
+      font-family: var(--mono);
+      color: var(--text);
+      font-size: 11.5px;
+    }
+
+    details {
+      margin-top: 4px;
+    }
+
+    summary {
+      cursor: pointer;
+      font-size: 12.5px;
+      color: var(--muted);
+      user-select: none;
+    }
+
+    pre.logs {
+      margin: 10px 0 0;
+      padding: 12px;
+      border-radius: 10px;
+      background: #0b0d12;
+      border: 1px solid var(--border);
+      font-family: var(--mono);
+      font-size: 11.5px;
+      color: #cbd5e1;
+      max-height: 220px;
+      overflow-y: auto;
+      white-space: pre-wrap;
+      word-break: break-word;
+    }
+
+    .hint {
+      font-size: 12px;
+      color: var(--muted);
+      margin-top: 10px;
+      text-align: center;
+    }
+
+    .hidden { display: none !important; }
+  </style>
+</head>
+<body>
+  <div class="wrap">
+    <div class="header">
+      <div class="brand">
+        <div class="logo">⚡</div>
+        <div>
+          <h1>GPUBuddy</h1>
+          <span>Isolated GPU Session Host</span>
+        </div>
+      </div>
+      <div id="statusPill" class="pill"><span class="dot"></span><span id="statusText">Idle</span></div>
+    </div>
+
+    <div id="errorBanner" class="error-banner"></div>
+
+    <div class="card">
+      <div class="checks">
+        <div class="check"><span>Docker</span><span id="chkDocker" class="badge na">...</span></div>
+        <div class="check"><span>NVIDIA GPU</span><span id="chkGpu" class="badge na">...</span></div>
+        <div class="check"><span>cloudflared</span><span id="chkCf" class="badge na">...</span></div>
+        <div class="check"><span>Runtime Img</span><span id="chkImg" class="badge na">...</span></div>
+      </div>
+    </div>
+
+    <!-- Setup Form -->
+    <div id="setupCard" class="card">
+      <div class="grid">
+        <div>
+          <label for="ttl">Session TTL</label>
+          <select id="ttl">
+            <option value="15m">15 minutes</option>
+            <option value="30m">30 minutes</option>
+            <option value="1h">1 hour</option>
+            <option value="2h" selected>2 hours</option>
+            <option value="4h">4 hours</option>
+            <option value="8h">8 hours</option>
+          </select>
+        </div>
+        <div>
+          <label for="gpu">GPU Index</label>
+          <input id="gpu" type="text" value="0" placeholder="0" />
+        </div>
+        <div>
+          <label for="mem">Memory Limit</label>
+          <select id="mem">
+            <option value="2g">2 GB</option>
+            <option value="4g">4 GB</option>
+            <option value="8g">8 GB</option>
+            <option value="16g" selected>16 GB</option>
+            <option value="32g">32 GB</option>
+          </select>
+        </div>
+        <div>
+          <label for="shm">Shared Memory (/dev/shm)</label>
+          <select id="shm">
+            <option value="512m">512 MB</option>
+            <option value="1g">1 GB</option>
+            <option value="2g" selected>2 GB</option>
+            <option value="4g">4 GB</option>
+          </select>
+        </div>
+        <div>
+          <label for="cpus">CPU Limit (optional)</label>
+          <input id="cpus" type="text" value="" placeholder="e.g. 4 (blank = unlimited)" />
+        </div>
+        <div>
+          <label for="image">Runtime Image</label>
+          <input id="image" type="text" value="gpubuddy-runtime:dev" />
+        </div>
+      </div>
+
+      <div class="toggles">
+        <label class="toggle"><input id="wipe" type="checkbox" /> Wipe workspace on exit</label>
+        <label class="toggle"><input id="noGpu" type="checkbox" /> CPU test mode (--no-gpu)</label>
+        <label class="toggle"><input id="noTunnel" type="checkbox" /> Local only (--no-tunnel)</label>
+      </div>
+
+      <button id="startBtn" class="btn btn-primary" onclick="startSession()">Start Sharing Session</button>
+    </div>
+
+    <!-- Active Session Card -->
+    <div id="activeCard" class="card hidden">
+      <label>Join Code — send privately to your collaborator</label>
+      <div class="code-box">
+        <div id="joinCode" class="code-text">Generating...</div>
+        <button id="copyBtn" class="btn btn-small" onclick="copyCode()">Copy</button>
+      </div>
+
+      <div class="metrics">
+        <div class="stat">
+          <div class="stat-label">Time Remaining</div>
+          <div id="countdown" class="stat-val">--:--:--</div>
+          <div class="stat-label" id="gpuLabel" style="margin-top:4px;">—</div>
+        </div>
+        <div class="stat">
+          <div class="stat-label">GPU / VRAM</div>
+          <div id="vramVal" class="stat-val">—</div>
+          <div class="bar"><div id="vramBar" style="width:0%"></div></div>
+        </div>
+      </div>
+
+      <div class="meta">
+        <div>Endpoint: <code id="endpoint">—</code></div>
+        <div>Workspace: <code id="workspace">—</code></div>
+      </div>
+
+      <button id="stopBtn" class="btn btn-danger" onclick="stopSession()">Stop Session &amp; Release VRAM</button>
+    </div>
+
+    <div class="card">
+      <details id="logDetails">
+        <summary>Activity Log (<span id="logCount">0</span> lines)</summary>
+        <pre id="logs" class="logs">Waiting to start...</pre>
+      </details>
+    </div>
+
+    <div class="hint">Bound strictly to 127.0.0.1 • Protected with single-session auth token</div>
+  </div>
+
+  <script>
+    const HEADERS = {
+      "Content-Type": "application/json",
+      "X-GPUBuddy-UI": "1",
+    };
+
+    let currentCode = "";
+    let currentExpiresMs = 0;
+
+    function setBadge(id, ok, textOk, textNo, na = false) {
+      const el = document.getElementById(id);
+      el.className = "badge " + (na ? "na" : ok ? "ok" : "no");
+      el.textContent = na ? textOk : ok ? textOk : textNo;
+    }
+
+    function showError(msg) {
+      const el = document.getElementById("errorBanner");
+      if (!msg) { el.style.display = "none"; el.textContent = ""; return; }
+      el.textContent = msg;
+      el.style.display = "block";
+    }
+
+    async function refreshPreflight() {
+      try {
+        const img = document.getElementById("image").value.trim() || "gpubuddy-runtime:dev";
+        const r = await fetch(`/api/preflight?image=${encodeURIComponent(img)}`, { headers: HEADERS });
+        if (!r.ok) return;
+        const p = await r.json();
+        setBadge("chkDocker", p.docker, "Ready", "Missing");
+        setBadge("chkGpu", p.nvidia, p.gpuName ? "Ready" : "Ready", "No GPU", !p.nvidia);
+        setBadge("chkCf", p.cloudflared, "Ready", "Missing");
+        setBadge("chkImg", p.image, "Found", "Missing");
+        if (!p.nvidia && !document.getElementById("noGpu").dataset.touched) {
+          document.getElementById("noGpu").checked = true;
+        }
+      } catch {}
+    }
+
+    document.getElementById("noGpu").addEventListener("change", (e) => {
+      e.target.dataset.touched = "1";
+    });
+    document.getElementById("image").addEventListener("blur", refreshPreflight);
+
+    function fmtCountdown(ms) {
+      if (ms <= 0) return "00:00:00";
+      const s = Math.floor(ms / 1000);
+      const pad = (n) => String(n).padStart(2, "0");
+      return `${pad(Math.floor(s / 3600))}:${pad(Math.floor((s % 3600) / 60))}:${pad(s % 60)}`;
+    }
+
+    setInterval(() => {
+      if (currentExpiresMs > 0) {
+        document.getElementById("countdown").textContent = fmtCountdown(currentExpiresMs - Date.now());
+      }
+    }, 1000);
+
+    async function refreshState() {
+      try {
+        const r = await fetch("/api/state", { headers: HEADERS });
+        if (!r.ok) return;
+        const st = await r.json();
+
+        const pill = document.getElementById("statusPill");
+        const statusText = document.getElementById("statusText");
+        pill.className = "pill";
+
+        if (st.phase === "running" && st.session) {
+          pill.classList.add("live");
+          statusText.textContent = "Live";
+          document.getElementById("setupCard").classList.add("hidden");
+          document.getElementById("activeCard").classList.remove("hidden");
+          currentCode = st.session.joinCode || "";
+          currentExpiresMs = Date.parse(st.session.expiresAt) || 0;
+          document.getElementById("joinCode").textContent = currentCode;
+          document.getElementById("endpoint").textContent = st.session.endpoint || "—";
+          document.getElementById("workspace").textContent = st.session.workspaceDir || "—";
+          document.getElementById("gpuLabel").textContent = st.session.gpuName || "—";
+          document.getElementById("countdown").textContent = fmtCountdown(currentExpiresMs - Date.now());
+          document.getElementById("stopBtn").disabled = false;
+
+          if (st.metrics && st.metrics.memoryTotalMB > 0) {
+            document.getElementById("vramVal").textContent = `${st.metrics.utilizationPct}% • ${Math.round(st.metrics.memoryUsedMB)}/${Math.round(st.metrics.memoryTotalMB)} MB`;
+            document.getElementById("vramBar").style.width = `${Math.min(100, Math.round(st.metrics.memoryUsedPct))}%`;
+          } else {
+            document.getElementById("vramVal").textContent = st.session.noGpu ? "CPU Mode" : "Polling...";
+            document.getElementById("vramBar").style.width = "0%";
+          }
+        } else if (st.phase === "starting") {
+          pill.classList.add("starting");
+          statusText.textContent = "Starting...";
+          document.getElementById("startBtn").disabled = true;
+          document.getElementById("logDetails").open = true;
+        } else if (st.phase === "stopping") {
+          pill.classList.add("starting");
+          statusText.textContent = "Stopping...";
+          document.getElementById("stopBtn").disabled = true;
+        } else {
+          statusText.textContent = "Idle";
+          currentCode = "";
+          currentExpiresMs = 0;
+          document.getElementById("setupCard").classList.remove("hidden");
+          document.getElementById("activeCard").classList.add("hidden");
+          document.getElementById("startBtn").disabled = false;
+        }
+
+        if (st.lastError) showError(st.lastError);
+
+        const logs = st.logs || [];
+        document.getElementById("logCount").textContent = logs.length;
+        if (logs.length > 0) {
+          const el = document.getElementById("logs");
+          el.textContent = logs.join("\n");
+          el.scrollTop = el.scrollHeight;
+        }
+      } catch {}
+    }
+
+    async function startSession() {
+      showError("");
+      document.getElementById("startBtn").disabled = true;
+      document.getElementById("logDetails").open = true;
+      const body = {
+        ttl: document.getElementById("ttl").value,
+        gpu: document.getElementById("gpu").value.trim() || "0",
+        mem: document.getElementById("mem").value,
+        shm: document.getElementById("shm").value,
+        cpus: document.getElementById("cpus").value.trim(),
+        image: document.getElementById("image").value.trim() || "gpubuddy-runtime:dev",
+        wipe: document.getElementById("wipe").checked,
+        noGpu: document.getElementById("noGpu").checked,
+        noTunnel: document.getElementById("noTunnel").checked,
+      };
+      try {
+        const r = await fetch("/api/start", { method: "POST", headers: HEADERS, body: JSON.stringify(body) });
+        const data = await r.json();
+        if (!r.ok) {
+          showError(data.error || "Failed to start session.");
+          document.getElementById("startBtn").disabled = false;
+        }
+      } catch (e) {
+        showError(String(e));
+        document.getElementById("startBtn").disabled = false;
+      }
+      refreshState();
+    }
+
+    async function stopSession() {
+      document.getElementById("stopBtn").disabled = true;
+      await fetch("/api/stop", { method: "POST", headers: HEADERS });
+      refreshState();
+    }
+
+    async function copyCode() {
+      if (!currentCode) return;
+      try {
+        await navigator.clipboard.writeText(currentCode);
+        const btn = document.getElementById("copyBtn");
+        btn.textContent = "Copied!";
+        setTimeout(() => { btn.textContent = "Copy"; }, 1800);
+      } catch {
+        prompt("Copy this Join Code:", currentCode);
+      }
+    }
+
+    refreshPreflight();
+    refreshState();
+    setInterval(refreshState, 2000);
+  </script>
+</body>
+</html>

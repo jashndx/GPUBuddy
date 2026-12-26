@@ -3,6 +3,21 @@
 All notable changes to **GPUBuddy** are documented in this file.
 Format follows [Keep a Changelog](https://keepachangelog.com/en/1.1.0/) and [Semantic Versioning](https://semver.org/).
 
+## [0.6.0] - 2026-12-26 (Zero-Dependency Host GUI: `gpud ui`)
+
+### Added
+- `daemon/internal/ui/static/index.html`: Clean, minimal, dark single-card Host GUI (zero external CDN dependencies) with pre-flight readiness pills (`Docker`, `NVIDIA GPU`, `cloudflared`, `Runtime Img`), session form (`TTL`, `GPU`, `Memory`, `SHM`, optional `CPUs`, `Image`, `Wipe`, `--no-gpu`, `--no-tunnel`), live Join Code copy box, real-time countdown, GPU/VRAM progress bar, and collapsible activity log.
+- `daemon/internal/ui/server.go`: Loopback-only (`127.0.0.1:0`) HTTP server embedding `index.html` via `go:embed`, protected by a random 128-bit `?auth=` token exchanged for an `HttpOnly; SameSite=Strict` cookie plus `X-GPUBuddy-UI: 1` CSRF header on API routes. Auto-opens the default browser and tears down active sessions on `Ctrl+C` / `SIGTERM`.
+- `daemon/internal/ui/server_test.go`: `httptest` suite covering `401` rejection (no cookie / missing CSRF header), cookie exchange, authorized `/api/state`, and `400` validation error on invalid TTL.
+- `daemon/internal/runner/runner.go`: Added `ShareWithContext` + `ShareHooks` so CLI and GUI share the exact same container/proxy/tunnel/cleanup lifecycle.
+- `daemon/internal/docker/docker.go`: Added `ImageExists()` helper for GUI pre-flight check.
+- `daemon/cmd/gpud/main.go`: Added `gpud ui [--no-open]` subcommand and made zero-arg invocation (e.g., double-clicking `gpud.exe`) open the Host GUI automatically.
+- `vscode-extension/`: Added `.vscodeignore`, `README.md`, `LICENSE`, and packaged `gpubuddy-vscode-0.5.0.vsix` (`19.35 KB`).
+
+### Verified
+- `go vet ./...` clean; **`9/9` Go test packages passed** (including `internal/ui`).
+- Cross-compiled single-file binaries with embedded GUI: `dist/gpud-windows-amd64.exe` (`11.68 MB`) and `dist/gpud-linux-amd64` (`11.50 MB`).
+
 ## [0.5.0-alpha] - 2026-12-26 (Initial Verified Release on `main`)
 
 ### Summary

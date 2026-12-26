@@ -43,11 +43,43 @@ type ShareOptions struct {
 	NoTunnel bool
 }
 
+// SessionInfo represents live session details pushed to callers (e.g., the Host GUI).
+type SessionInfo struct {
+	SessionID    string `json:"sessionId"`
+	GPUName      string `json:"gpuName"`
+	GPU          string `json:"gpu"`
+	Endpoint     string `json:"endpoint"`
+	WorkspaceDir string `json:"workspaceDir"`
+	JoinCode     string `json:"joinCode"`
+	ExpiresAt    string `json:"expiresAt"`
+	NoGPU        bool   `json:"noGpu"`
+}
+
+// ShareHooks allows callers such as `gpud ui` to receive lifecycle events and logs
+// while sharing the exact same container, proxy, tunnel, and cleanup logic as the CLI.
+type ShareHooks struct {
+	OnLog   func(line string)
+	OnReady func(info SessionInfo)
+	OnStop  func(reason string)
+}
+
 // Share starts an isolated GPU session, prints its Join Code, displays a live
 // countdown, and guarantees cleanup on TTL expiry, SIGINT, or SIGTERM.
 func Share(opts ShareOptions) error {
 	ctx, stopSignals := signal.NotifyContext(context.Background(), os.Interrupt, syscall.SIGTERM)
 	defer stopSignals()
+	return ShareWithContext(ctx, opts, ShareHooks{})
+}
+
+// ShareWithContext runs the full share lifecycle under caller-controlled cancellation.
+func ShareWithContext(ctx context.Context, opts ShareOptions, hooks ShareHooks) error {
+	emit := func(format string, args ...any) {
+		msg := fmt.Sprintf(format, args...)
+		fmt.Println(msg)
+		if hooks.OnLog != nil {
+			hooks.OnLog(msg)
+		}
+	}
 
 	statePath, err := session.DefaultPath()
 	if err != nil {
@@ -60,7 +92,7 @@ func Share(opts ShareOptions) error {
 		_ = session.Remove(statePath)
 	}
 
-	fmt.Println("Running pre-flight checks...")
+	emit("Running pre-flight checks...")
 	if err := preflight.CheckDocker(ctx); err != nil {
 		return err
 	}
@@ -71,10 +103,10 @@ func Share(opts ShareOptions) error {
 			return err
 		}
 		if err := preflight.CheckNVIDIAContainerToolkit(ctx); err != nil {
-			fmt.Printf("Warning: %v\n", err)
+			emit("Warning: %v", err)
 		}
 	} else {
-		fmt.Println("Warning: --no-gpu enabled (CPU-only testing mode; GPU passthrough and nvidia-smi metrics disabled).")
+		emit("Warning: --no-gpu enabled (CPU-only testing mode; GPU passthrough and nvidia-smi metrics disabled).")
 	}
 	if !opts.NoTunnel {
 		if err := preflight.CheckCloudflared(); err != nil {
@@ -117,39 +149,42 @@ func Share(opts ShareOptions) error {
 			return
 		}
 		cleanupDone = true
-		fmt.Printf("\nShutting down GPUBuddy session %s (%s)...\n", sessionID, reason)
+		emit("Shutting down GPUBuddy session %s (%s)...", sessionID, reason)
 
 		if tun != nil {
 			tun.Stop()
-			fmt.Println("  [ok] cloudflared tunnel terminated")
+			emit("  [ok] cloudflared tunnel terminated")
 		}
 		if proxySrv != nil {
 			_ = proxySrv.Stop(context.Background())
 		}
 		if containerUp {
 			if err := docker.RemoveContainer(context.Background(), containerName); err != nil {
-				fmt.Printf("  [warn] failed to remove container %s: %v\n", containerName, err)
+				emit("  [warn] failed to remove container %s: %v", containerName, err)
 			} else {
-				fmt.Printf("  [ok] container %s removed and VRAM released\n", containerName)
+				emit("  [ok] container %s removed and VRAM released", containerName)
 			}
 		}
 		_ = session.Remove(statePath)
 
 		if opts.Wipe {
 			if err := os.RemoveAll(workspaceDir); err != nil {
-				fmt.Printf("  [warn] failed to wipe workspace %s: %v\n", workspaceDir, err)
+				emit("  [warn] failed to wipe workspace %s: %v", workspaceDir, err)
 			} else {
-				fmt.Printf("  [ok] workspace wiped: %s\n", workspaceDir)
+				emit("  [ok] workspace wiped: %s", workspaceDir)
 			}
 		} else {
-			fmt.Printf("  [ok] workspace preserved: %s\n", workspaceDir)
+			emit("  [ok] workspace preserved: %s", workspaceDir)
+		}
+		if hooks.OnStop != nil {
+			hooks.OnStop(reason)
 		}
 	}
 	defer func() {
 		cleanup("exit")
 	}()
 
-	fmt.Printf("Starting isolated container %s (GPU %s: %s, mem=%s, shm=%s)...\n",
+	emit("Starting isolated container %s (GPU %s: %s, mem=%s, shm=%s)...",
 		containerName, opts.GPU, gpuName, opts.Memory, opts.ShmSize)
 
 	// Match non-default Linux host UID:GID so the mode-0700 workspace bind mount stays writable.
@@ -202,16 +237,16 @@ func Share(opts ShareOptions) error {
 
 	publicURL := fmt.Sprintf("http://127.0.0.1:%d", proxySrv.Port)
 	if !opts.NoTunnel {
-		fmt.Println("Opening cloudflared quick tunnel...")
+		emit("Opening cloudflared quick tunnel...")
 		tun, err = tunnel.Start(ctx, proxySrv.Port, 30*time.Second)
 		if err != nil {
 			return fmt.Errorf("start cloudflared tunnel: %w", err)
 		}
 		publicURL = tun.URL
 		// Quick tunnels need a few seconds for DNS + edge propagation before clients connect.
-		fmt.Println("Waiting for Cloudflare tunnel edge to propagate...")
+		emit("Waiting for Cloudflare tunnel edge to propagate...")
 		if err := waitForEndpoint(ctx, publicURL, token, 20*time.Second); err != nil {
-			fmt.Printf("Warning: tunnel not yet reachable from this host (%v); it may still be propagating.\n", err)
+			emit("Warning: tunnel not yet reachable from this host (%v); it may still be propagating.", err)
 		}
 	}
 
@@ -242,6 +277,20 @@ func Share(opts ShareOptions) error {
 		StartedAt:     startedAt.Format(time.RFC3339),
 		ExpiresAt:     expiresAt.Format(time.RFC3339),
 	})
+
+	emit("GPUBuddy session ready: %s (%s)", sessionID, publicURL)
+	if hooks.OnReady != nil {
+		hooks.OnReady(SessionInfo{
+			SessionID:    sessionID,
+			GPUName:      gpuName,
+			GPU:          opts.GPU,
+			Endpoint:     publicURL,
+			WorkspaceDir: workspaceDir,
+			JoinCode:     code,
+			ExpiresAt:    expiresAt.Format(time.RFC3339),
+			NoGPU:        opts.NoGPU,
+		})
+	}
 
 	fmt.Println()
 	fmt.Println("============================================================")
