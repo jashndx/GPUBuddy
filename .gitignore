@@ -1,0 +1,32 @@
+# Secrets & environment files
+.env
+.env.*
+!.env.example
+*.pem
+*.key
+
+# OS & editor files
+.DS_Store
+Thumbs.db
+.vscode/
+.idea/
+
+# Python
+__pycache__/
+*.py[cod]
+*.egg-info/
+.pytest_cache/
+
+# Go (Phase 2)
+daemon/gpud
+daemon/gpud.exe
+*.test
+
+# Node / VS Code extension (Phase 3)
+vscode-extension/node_modules/
+vscode-extension/out/
+*.vsix
+
+# Runtime temp workspaces / logs
+tmp/
+*.log
