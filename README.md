@@ -1,120 +1,92 @@
 # GPUBuddy
 
-**TeamViewer for GPUs** — lend an isolated, TTL-bounded GPU session with a single Join Code, and let a collaborator connect straight from VS Code like a Colab/Kaggle kernel.
+Lend an isolated Docker GPU session with a TTL and a Join Code, so someone else can attach to it directly from VS Code.
 
-## Architecture
+Full setup instructions live in [GUIDE.md](GUIDE.md). Prebuilt binaries and the VS Code extension are on the [Releases page](https://github.com/jashndx/GPUBuddy/releases).
 
-GPUBuddy is split into three focused components:
+## How it is structured
 
-- **`runtime/`** — Hardened, non-root PyTorch + CUDA + `jupyter-server` Docker runtime with `tini` PID 1, strict `JUPYTER_TOKEN` enforcement, and a crash-safe `AUTO_TTL_SECONDS` timeout wrapper.
-- **`daemon/`** — Zero-dependency Go host CLI (`gpud`) that verifies Docker/GPU, launches the sandboxed container, proxies `/gpubuddy/metrics` alongside Jupyter HTTP/WebSockets, spawns a `cloudflared` quick tunnel, prints a `GPUB-...` Join Code with a live countdown, and guarantees cleanup on TTL expiry / `Ctrl+C` / `SIGTERM` / `gpud kill`.
-- **`vscode-extension/`** — TypeScript VS Code extension providing **GPUBuddy: Connect with Code**, **GPUBuddy: Disconnect**, live status bar countdown (`⚡ RTX 4060 • 01:58 left`) with 5-minute warning, and automatic remote Jupyter server registration.
+The repo has three parts:
 
-See [GUIDE.md](GUIDE.md) for the step-by-step user guide, or [ARCHITECTURE_DIAGRAM.mmd](ARCHITECTURE_DIAGRAM.mmd) and [ARCHITECTURE_DOCUMENTATION.md](ARCHITECTURE_DOCUMENTATION.md) for the full diagram and contract.
+- `runtime/`: a non-root Docker image running CUDA, PyTorch, and `jupyter-server` under `tini`, with a `timeout` fallback driven by `AUTO_TTL_SECONDS`.
+- `daemon/`: a zero-dependency Go binary (`gpud`) with a CLI and an embedded local web UI (`gpud ui`). It checks host prerequisites, launches the container, runs a reverse proxy with a rate-limited `/gpubuddy/metrics` endpoint, opens a `cloudflared` quick tunnel, and prints a `GPUB-...` Join Code.
+- `vscode-extension/`: a TypeScript extension for VS Code that decodes Join Codes, verifies `/api/status`, shows a status bar countdown with a 5-minute warning, and proxies remote HTTPS tunnels over a loopback TLS bridge so `ms-toolsai.jupyter` connects reliably.
 
----
-
-## Prerequisites
-
-### Linux Host
-- Docker Engine (`docker`)
-- NVIDIA GPU drivers (`nvidia-smi`) + [NVIDIA Container Toolkit](https://docs.nvidia.com/datacenter/cloud-native/container-toolkit/latest/install-guide.html)
-- [cloudflared](https://developers.cloudflare.com/cloudflare-one/connections/connect-networks/downloads/)
-- Go `1.22+` (to build `gpud`)
-
-### Windows Host (WSL2)
-- Windows 10/11 with **WSL2** enabled
-- **Docker Desktop** with WSL2 backend and NVIDIA GPU integration enabled
-- Up-to-date Windows NVIDIA driver (WSL2 CUDA support)
-- `cloudflared` installed in PATH (Windows or inside WSL2)
-- Go `1.22+` (to build `gpud`)
-
-### Collaborator (Client)
-- VS Code `1.85+` with the official **Jupyter** extension (`ms-toolsai.jupyter`)
-- Node.js `20+` (to compile the extension from source)
-
----
+For architecture details, see [ARCHITECTURE_DIAGRAM.mmd](ARCHITECTURE_DIAGRAM.mmd) and [ARCHITECTURE_DOCUMENTATION.md](ARCHITECTURE_DOCUMENTATION.md).
 
 ## Quickstart
 
-### 1. Build the Isolated GPU Runtime (`runtime/`)
+### Host
+
+Requirements: Docker (Engine on Linux, or Desktop with WSL2 on Windows), `cloudflared`, and Go 1.22+ if building from source. For GPU sharing, add NVIDIA drivers and the NVIDIA Container Toolkit.
+
 ```bash
+# Build the runtime image (use --build-arg BASE_IMAGE=python:3.11-slim for CPU-only testing)
 docker build -t gpubuddy-runtime:dev runtime/
-```
 
-Verify runtime security & TTL behavior:
-```bash
-bash runtime/smoke_test.sh gpubuddy-runtime:dev
-# On a GPU host:
-bash runtime/smoke_test.sh gpubuddy-runtime:dev --gpu
-```
-
-### 2. Build and Run the Host Daemon / GUI (`daemon/`)
-```bash
+# Build gpud (or download a prebuilt binary from Releases)
 cd daemon
 go build -o gpud ./cmd/gpud
-go test -v -race ./...
 
-# Easiest: launch the clean local Host GUI (or just double-click gpud.exe on Windows!)
+# Open the local Host GUI (on Windows you can also double-click gpud.exe)
 ./gpud ui
 
-# Or use the CLI directly:
+# Or start a session from the CLI
 ./gpud share --ttl 2h --gpu 0 --mem 16g --shm 2g
-
-# Add --wipe to delete the temporary workspace on exit
-./gpud share --ttl 1h --gpu 0 --wipe
-
-# From another terminal:
-./gpud status
-./gpud kill
+./gpud share --no-gpu --ttl 30m --mem 2g --shm 512m   # CPU-only test
 ```
 
-Copy the printed **`GPUB-...`** Join Code and send it to your collaborator.
+Stop a session with the UI button, `Ctrl+C`, or `./gpud kill`. By default the host workspace folder is kept on disk; pass `--wipe` to remove it on exit.
 
-### 3. Connect from VS Code (`vscode-extension/`)
+### Collaborator
+
+Requirements: VS Code 1.85+ and the Microsoft Jupyter extension (`ms-toolsai.jupyter`).
+
 ```bash
-cd vscode-extension
-npm install
-npm run compile
-npm test
+code --install-extension gpubuddy-vscode-0.5.0.vsix
 ```
 
-Press `F5` in VS Code inside `vscode-extension/` (or package with `vsce`), then:
-1. Run Command Palette → **`GPUBuddy: Connect with Code`**.
-2. Paste the `GPUB-...` Join Code.
-3. Wait for the live `/api/status` check to pass.
-4. Pick the remote kernel from any `.ipynb` notebook.
-5. Watch the status bar countdown (warns at 5 minutes remaining). Run **`GPUBuddy: Disconnect`** to clean up Jupyter settings.
+Then run **GPUBuddy: Connect with Code** from the Command Palette, paste the Join Code, and select **Existing Jupyter Server...** in any `.ipynb` notebook using the URI copied to your clipboard. Run **GPUBuddy: Disconnect** (or click the status bar countdown) when finished.
 
----
+## Design notes
 
-## Security Model
+- **Zero external Go dependencies**: `gpud` uses only the Go standard library (`flag`, `net/http/httputil`, `embed`, `crypto/rand`, `crypto/subtle`). It builds quickly, keeps the binary small, and minimizes supply-chain surface.
+- **`tini` plus `timeout` inside the container**: `tini` reaps zombie processes from Python kernels and forwards signals cleanly, while GNU `timeout` guarantees the container shuts down after `AUTO_TTL_SECONDS` even if `gpud` is killed or crashes.
+- **Pre-created user `site-packages`**: Python skips adding `~/.local/lib/pythonX.Y/site-packages` to `sys.path` if it does not exist at kernel startup. Creating it at image build time lets `!pip install` work in a running notebook without a restart.
+- **Loopback TCP-to-TLS bridge in VS Code**: Electron's `@vscode/proxy-agent` and `node-fetch` stalled when connecting directly to `trycloudflare.com` on Windows. Forwarding through a local `127.0.0.1` bridge over `node:tls` (with strict certificate verification and `Host`/`Origin` rewriting) keeps traffic encrypted while working around the proxy issue.
 
-- **Zero exposed host ports:** Container binds `0.0.0.0:8888` internally; host publishes **only** to `127.0.0.1:<random-port>`. External access goes exclusively through a temporary `cloudflared` HTTPS quick tunnel.
-- **Strong auth everywhere:** `gpud` generates a 256-bit cryptographically random token (`crypto/rand`). Both `entrypoint.sh` and `jupyter_server_config.py` refuse to start without a valid `>= 32`-char token and never log or bake it into image layers. `gpud` passes `JUPYTER_TOKEN` via `cmd.Env` so it never appears in `docker run` argv/`ps`.
-- **Least-privilege containers:** Runs permanently as non-root `UID 1000` (`gpubuddy`), `allow_root = False`, `--cap-drop=ALL`, `--security-opt=no-new-privileges`, no `--network=host`, and no Docker socket mount.
-- **Crash-safe TTL:** Even if the host daemon crashes, GNU `timeout --signal=TERM --kill-after=15` inside the container terminates `jupyter-server` when `AUTO_TTL_SECONDS` expires.
-- **Protected GPU metrics:** `/gpubuddy/metrics` uses constant-time token comparison (`crypto/subtle.ConstantTimeCompare`) and per-client rate limiting (`20 req / 10s`). Currently exposed for host/API monitoring; the VS Code status bar shows GPU name and countdown.
-- **Cloudflare Quick Tunnel caveats:** Free `trycloudflare.com` quick tunnels have no uptime SLA, cap concurrent traffic at 200 in-flight requests (returning HTTP `429` above that), and do not support SSE (WebSockets work normally for Jupyter kernels).
-- **Workspace safety:** Host temp workspace (`<tmp>/gpubuddy-<session-id>`) is preserved by default unless `--wipe` is explicitly passed. On Linux hosts where UID ≠ `1000`, `gpud` automatically matches `--user` to the host UID:GID so `/workspace` stays writable without relaxing permissions.
-- **No secrets at rest:** `~/.gpubuddy/session.json` is written atomically with mode `0600` and does **not** store the session token.
+## Security model
 
----
+- **No open host ports**: the container listens on `0.0.0.0:8888` internally and is published only to `127.0.0.1:<random-port>`. External traffic arrives through a temporary `cloudflared` HTTPS quick tunnel.
+- **Token auth everywhere**: `gpud` generates a 256-bit random token and passes it via `cmd.Env` so it does not appear in process arguments. Both `entrypoint.sh` and `jupyter_server_config.py` refuse to start without a valid token of at least 32 characters and never log it.
+- **Least-privilege container**: runs as non-root UID 1000 (`allow_root = False`), with `--cap-drop=ALL`, `--security-opt=no-new-privileges`, `--pids-limit=512`, no `--network=host`, and no Docker socket mount. Browser terminals are disabled by default (`GPUBUDDY_ENABLE_TERMINALS=1` to opt in).
+- **Crash-safe TTL**: even if `gpud` dies unexpectedly, GNU `timeout` inside the container terminates `jupyter-server` when `AUTO_TTL_SECONDS` expires.
+- **Protected metrics and UI**: `/gpubuddy/metrics` checks the token in constant time and rate-limits at 20 requests per 10 seconds. The local Host GUI binds only to `127.0.0.1` and requires a random session cookie plus a CSRF header.
+- **No tokens at rest on the host**: `~/.gpubuddy/session.json` is written with mode `0600` and omits the session token. The VS Code extension stores the token in `SecretStorage`.
+- **Cloudflare Quick Tunnel limits**: free `trycloudflare.com` tunnels have no uptime SLA, cap concurrent traffic at 200 in-flight requests, and do not support SSE (WebSockets work normally for Jupyter kernels).
 
-## Verified Status (`v0.5.0-alpha`)
+## Verification
 
-| Area | Status | Notes |
+| Area | Status | Details |
 |---|---|---|
-| **Phase 1: Runtime unit & security tests** | **Passed** | `13/13` Python tests, `18/18` `entrypoint.sh` tests (incl. 64-bit overflow & non-root guards) |
-| **Phase 1: Live Docker smoke & stress tests** | **Passed (CPU)** | `12/12` smoke tests + `7/7` stress tests (`CapEff=0`, `NoNewPrivs=1`, 200-req flood, 128 MB `/dev/shm`, OOM exit `137`, TTL exit `124`, live `!pip install` → immediate `import`) |
-| **Phase 2: `gpud` Go daemon** | **Passed** | `go vet ./...`, `8/8` test packages, `gpud.exe` built (`Go 1.27.5`), live `cloudflared` HTTPS quick tunnel + auto-TTL removal verified |
-| **Phase 3: VS Code extension** | **Passed** | `tsc --strict` (`0` errors), `9/9` unit tests, `SecretStorage` persistence across restart, direct `node:tls` ping, **loopback TCP→TLS bridge** verified live with `ms-toolsai.jupyter` |
-| **Full End-to-End (CPU + `cloudflared` + VS Code)** | **Passed** | Executed notebooks live over real `https://*.trycloudflare.com` TLS tunnel |
-| **Real NVIDIA CUDA (`--gpu` + `nvidia-smi` VRAM release)** | **Pending GPU hardware** | Ready to run via `bash runtime/smoke_test.sh gpubuddy-runtime:dev --gpu` & `./gpud share --ttl 10m --gpu 0` |
+| Runtime unit tests | Passed | 13/13 Python, 18/18 `entrypoint.sh` checks |
+| Container smoke and stress tests (CPU) | Passed | 12/12 smoke, 7/7 stress (`CapEff=0`, `NoNewPrivs=1`, OOM exit `137`, TTL exit `124`, 200-request auth load, `/dev/shm` IPC, `!pip install` without restart) |
+| Go daemon and Host GUI | Passed | `go vet` clean, 9/9 test packages passing |
+| VS Code extension | Passed | Strict `tsc` clean, 9/9 unit tests passing |
+| End-to-end on CPU | Passed | Host GUI -> Docker -> reverse proxy -> `cloudflared` HTTPS tunnel -> installed VSIX -> notebook execution in VS Code |
+| Physical NVIDIA GPU (`--gpu`) | Pending hardware | Ready to test with `bash runtime/smoke_test.sh gpubuddy-runtime:dev --gpu` and `./gpud share --ttl 10m --gpu 0` |
 
-> **Tip:** To test the full CPU + `cloudflared` + VS Code flow without a GPU, pass `--no-gpu` to `gpud share`.
+## Contributing
 
----
+Contributions and bug reports are welcome. A few areas that would be especially useful right now:
+
+- **Testing on a real NVIDIA GPU**: running `bash runtime/smoke_test.sh gpubuddy-runtime:dev --gpu` and a short `./gpud share --ttl 10m --gpu 0` session, then reporting results (including `nvidia-smi` VRAM release after shutdown).
+- **Named Cloudflare tunnels or Tailscale support**: optional alternatives to ephemeral `trycloudflare.com` quick tunnels.
+- **Packaging and distribution**: publishing the runtime image to GHCR, adding macOS builds, or listing the extension on Open VSX and the VS Code Marketplace.
+- **Small UX fixes**: surfacing `/gpubuddy/metrics` inside the VS Code status bar tooltip and improving DNS propagation retry behavior on fresh quick tunnels.
+
+Please use branch prefixes `feat/`, `fix/`, or `chore/`, run the relevant tests before opening a pull request, and update `CHANGELOG.md` for user-facing changes.
 
 ## License
-MIT — see [LICENSE](LICENSE).
+
+MIT. See [LICENSE](LICENSE).
