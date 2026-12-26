@@ -1,5 +1,5 @@
 <p align="center">
-  <img src="assets/logo.png" alt="GPUBuddy logo" width="88" />
+  <img src="assets/logo.png" alt="GPUBuddy logo" width="140" />
 </p>
 
 # GPUBuddy
