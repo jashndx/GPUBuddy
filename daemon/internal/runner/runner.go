@@ -314,6 +314,7 @@ func ShareWithContext(ctx context.Context, opts ShareOptions, hooks ShareHooks) 
 		tunDone = tun.Done()
 	}
 	dockerMisses := 0
+	lastDockerCheck := time.Now()
 
 	for {
 		remaining := time.Until(expiresAt)
@@ -335,13 +336,20 @@ func ShareWithContext(ctx context.Context, opts ShareOptions, hooks ShareHooks) 
 			}
 			return fmt.Errorf("cloudflared tunnel exited unexpectedly")
 		case <-ticker.C:
-			if !docker.IsRunning(context.Background(), containerName) {
+			// Poll Docker every 5s (not every 1s) to avoid spawning excess docker.exe processes on Windows,
+			// and only tear down on a definitive stopped/missing status.
+			if time.Since(lastDockerCheck) < 5*time.Second {
+				continue
+			}
+			lastDockerCheck = time.Now()
+			running, definitive := docker.InspectRunning(context.Background(), containerName)
+			if definitive && !running {
 				dockerMisses++
 				if dockerMisses >= 2 {
 					cleanup("container exited")
 					return nil
 				}
-			} else {
+			} else if running {
 				dockerMisses = 0
 			}
 		}

@@ -171,16 +171,35 @@ func RemoveContainer(ctx context.Context, containerName string) error {
 	return nil
 }
 
-// IsRunning reports whether a container exists and is currently running.
-func IsRunning(ctx context.Context, containerName string) bool {
-	chkCtx, cancel := context.WithTimeout(ctx, 5*time.Second)
+// InspectRunning distinguishes a genuinely stopped/missing container (definitive=true)
+// from a transient docker CLI error or timeout (definitive=false) so slow Docker Desktop
+// calls never falsely tear down a healthy long-running session.
+func InspectRunning(ctx context.Context, containerName string) (running bool, definitive bool) {
+	chkCtx, cancel := context.WithTimeout(ctx, 10*time.Second)
 	defer cancel()
 	cmd := exec.CommandContext(chkCtx, "docker", "inspect", "-f", "{{.State.Running}}", containerName)
-	out, err := cmd.Output()
+	out, err := cmd.CombinedOutput()
+	msg := strings.TrimSpace(string(out))
 	if err != nil {
-		return false
+		lower := strings.ToLower(msg)
+		if strings.Contains(lower, "no such container") || strings.Contains(lower, "no such object") {
+			return false, true
+		}
+		return false, false
 	}
-	return strings.TrimSpace(string(out)) == "true"
+	if msg == "true" {
+		return true, true
+	}
+	if msg == "false" {
+		return false, true
+	}
+	return false, false
+}
+
+// IsRunning reports whether a container exists and is currently running.
+func IsRunning(ctx context.Context, containerName string) bool {
+	running, _ := InspectRunning(ctx, containerName)
+	return running
 }
 
 // ImageExists reports whether the given Docker image tag exists locally.

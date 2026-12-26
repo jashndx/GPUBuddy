@@ -3,6 +3,12 @@
 All notable changes to **GPUBuddy** are documented in this file.
 Format follows [Keep a Changelog](https://keepachangelog.com/en/1.1.0/) and [Semantic Versioning](https://semver.org/).
 
+## [0.6.1] - 2026-12-26 (Fix Premature Session Shutdown on Slow Docker Desktop)
+
+### Fixed
+- `daemon/internal/docker/docker.go`: Added `InspectRunning()` returning `(running, definitive)` with a `10s` timeout so transient Docker CLI timeouts/errors are never mistaken for a stopped container.
+- `daemon/internal/runner/runner.go`: Poll Docker every `5s` instead of every `1s` (5× less process churn on Windows) and only trigger `cleanup("container exited")` on two consecutive **definitive** stopped/missing results. Fixes healthy sessions being prematurely killed by slow `docker inspect` calls.
+
 ## [0.6.0] - 2026-12-26 (Zero-Dependency Host GUI: `gpud ui`)
 
 ### Added
